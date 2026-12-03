@@ -1,0 +1,300 @@
+# Cinderwatch MOBA: plan
+
+The goal is to turn the Cinderwatch tower defense into a single-player MOBA, played against bots. It is built as two engines:
+
+- **Backend** (`sim`): all game logic.
+- **Frontend** (`client`): everything you see and hear.
+
+The split is drawn so that the backend can later move onto an online server without being rewritten.
+
+## 1. Goals and non-goals
+
+**In scope now**
+- Single player: you control one hero, and bots play everything else.
+- The backend runs in the browser, in the same page, behind a message interface that works like a network.
+- Keep the look: the renderer, post-processing, procedural models, biomes, effects and synthesized audio.
+
+**Explicitly not yet**
+- Networking, a server process, snapshot diffing, client prediction, lag compensation, matchmaking.
+- Bit-exact determinism across browsers. We plan for a server that has the final say over game state, not lockstep, so this isn't needed.
+
+**Keep possible (cheap now, expensive to add later)**
+- All backend state is plain, serializable data.
+- Every player action goes through a command.
+- The frontend never writes to backend state.
+
+## 2. Architecture
+
+```
+            commands (MoveTo, Attack, Cast, Stop, ...)
+  client  ───────────────────────────────────────────▶  sim
+ (render,                                             (fixed 30 Hz tick,
+  input,  ◀───────────────────────────────────────────  plain-data state,
+  audio)     snapshot (state) + events (Hit, Death...)   seeded rng)
+```
+
+### Backend rules (`sim/`)
+
+1. **No browser or rendering code.** It imports nothing from `three`, the DOM, WebAudio, `window`, `performance` or `requestAnimationFrame`. A lint rule enforces this, and so does a test that runs the backend headless in Node.
+2. **Fixed tick.** It advances in steps of `TICK = 1/30` s with `step(commands)`. Nothing in it depends on real time or frame rate.
+3. **Plain-data state.** Entities are objects or arrays of numbers, strings and booleans. They point at each other by numeric `EntityId`, never by object reference.
+4. **Seeded randomness.** It uses its own seeded random number generator, which lives in the state so it can be saved and restored. It never uses `Math.random`.
+5. **Events for anything the player should notice.** Hits, deaths, casts, gold, level-ups and tower falls are all events. The backend reports *what happened*; how it looks is the frontend's business.
+
+### Frontend rules (`client/`)
+
+1. **Read-only state.** It reads snapshots and never changes the backend's state.
+2. **Smoothing between ticks.** It renders between the previous and current snapshot using `alpha = accumulator / TICK`, so motion is smooth at any refresh rate.
+3. **Effects come from events.** Particles, sound, screen shake, floating numbers and coins are all triggered by events. Random numbers used only for visuals come from a separate generator.
+4. **Input only produces commands.** Clicking and key presses build commands and send them through the bridge.
+5. **A separate view for each entity.** Each backend entity gets a matching view object in the frontend (rig, flame, light, tint, animation phase). It is created on the first snapshot that contains the entity and removed after the entity's death event plus a fade.
+
+### Bridge (`client/bridge.ts`)
+
+- `LocalBridge`: runs the backend in the same thread. This is the default, and it's easy to debug.
+- `WorkerBridge`: runs the backend in a Web Worker and talks to it only by message. It's turned on with `#worker=1` and proves the boundary holds. A WebSocket bridge would be the eventual third option.
+- All of them implement:
+
+```ts
+interface Bridge {
+  send(cmd: Command): void;
+  // Called once per backend tick with the new state and that tick's events.
+  onTick(fn: (snap: Snapshot, events: SimEvent[]) => void): void;
+}
+```
+
+## 3. Repository layout
+
+```
+/shared            imported by both sides; no three.js, no DOM
+  math.ts          vectors, angles, clamp/lerp, seeded rng, noise (from src/00-util.js)
+  ids.ts           EntityId, Team, PlayerId
+  protocol.ts      Command, SimEvent, Snapshot types
+  data/
+    heroes.ts      hero stats + ability ids
+    abilities.ts   ability definitions (named fields, no positional arrays)
+    units.ts       creeps, neutrals, towers, structures (converted from MON / TOWER tables)
+    items.ts       (milestone M5)
+  map/
+    gen.ts         seed -> MapDef (lanes, jungle, bases, tower spots, walkability grid)
+    biome.ts       biome data the backend needs (none at first; visuals stay in client)
+
+/sim               the backend
+  index.ts         createSim(config), step(cmds) -> {snap, events}, plus serialize/restore helpers
+  state.ts         State shape, entity storage (stable ids, free list)
+  systems/
+    commands.ts    validate + apply player commands to orders
+    orders.ts      order queue per unit (move, attack-move, attack, cast, hold)
+    nav.ts         grid A*, path smoothing, local avoidance
+    movement.ts
+    combat.ts      targeting, attack wind-up/backswing, projectiles, damage, armor
+    abilities.ts   cooldowns, mana, cast points, effect execution
+    effects.ts     buffs/debuffs: slow, stun, DoT, shields, auras
+    creeps.ts      wave spawning, lane following, aggro rules
+    towers.ts      tower targeting and aggro priority
+    economy.ts     gold, xp, last-hit bounty, levels
+    vision.ts      fog of war per team (M4)
+    victory.ts
+  bots/
+    hero-bot.ts    lane, farm, retreat, fight decisions
+  test/            headless tests, run in Node by vitest
+
+/client            the frontend, mostly code moved from src/
+  main.ts          boot, frame loop, accumulator, interpolation
+  bridge.ts
+  render/          renderer + post (20-post), gfx/materials (10-gfx), camera (from 90-main)
+  world/           terrain mesh from MapDef (31), props (32), flora (33), biome look (29)
+  actors/          rig system (50), bestiary models (51), hero rigs, structure meshes (from 60)
+  fx/              particles, lights, lightning, decals (40), weather (41)
+  audio/           synth (80), event -> sound mapping
+  ui/              pixel font (70), HUD, ability bar, minimap, shop (72 rewritten)
+  input/           mouse/touch/keys/gamepad -> Command
+
+/legacy            the current src/ + index.html, kept as a reference until the port is done, then deleted
+/tools             build, headless replay, video capture
+```
+
+**Build.** Use Vite with TypeScript in strict mode, and `vite-plugin-singlefile` to keep producing one `index.html` that works offline. three.js becomes an npm dependency instead of the vendored copy.
+
+## 4. Core types (first draft)
+
+```ts
+// shared/protocol.ts
+export type EntityId = number;
+export type Team = 0 | 1;                     // 0 = Radiant-like, 1 = Dire-like (we'll name them)
+
+export type Command =
+  | { t: 'move';       unit: EntityId; x: number; z: number; queue?: boolean }
+  | { t: 'attackMove'; unit: EntityId; x: number; z: number; queue?: boolean }
+  | { t: 'attack';     unit: EntityId; target: EntityId; queue?: boolean }
+  | { t: 'cast';       unit: EntityId; slot: number; target?: EntityId; x?: number; z?: number }
+  | { t: 'stop';       unit: EntityId }
+  | { t: 'hold';       unit: EntityId }
+  | { t: 'levelUp';    unit: EntityId; slot: number }
+  | { t: 'buy';        unit: EntityId; item: string };          // M5
+
+export type SimEvent =
+  | { t: 'spawn';   id: EntityId }
+  | { t: 'attack';  src: EntityId; dst: EntityId }              // wind-up began (play swing)
+  | { t: 'launch';  src: EntityId; proj: EntityId }             // projectile fired
+  | { t: 'hit';     src: EntityId; dst: EntityId; amount: number; kind: DamageKind; crit?: boolean }
+  | { t: 'death';   id: EntityId; killer?: EntityId; bounty?: number }
+  | { t: 'cast';    src: EntityId; ability: string; x: number; z: number; target?: EntityId }
+  | { t: 'buff';    dst: EntityId; buff: string; on: boolean }
+  | { t: 'gold';    player: PlayerId; amount: number; x: number; z: number }
+  | { t: 'level';   id: EntityId; level: number }
+  | { t: 'victory'; team: Team };
+
+export interface UnitState {
+  id: EntityId; kind: string;  /* key into data/units or data/heroes */  team: Team;
+  x: number; z: number; facing: number;
+  hp: number; hpMax: number; mana: number; manaMax: number;
+  anim: AnimState; animT: number;        // backend-driven: 'idle'|'move'|'attack'|'cast'|'stun'|'dead'
+  buffs: BuffState[];
+}
+
+export interface Snapshot {
+  tick: number;
+  units: UnitState[];
+  projectiles: ProjectileState[];
+  players: PlayerState[];              // gold, xp, level, ability cooldowns, owned hero
+  fog?: Uint8Array[];                  // per team, M4
+}
+```
+
+`anim` and `animT` live in the backend on purpose. Attack timing (wind-up, the moment of impact, recovery) is gameplay, so the backend decides it and the frontend's animation follows it. Today the opposite holds: the animation phase decides when a hit lands. That has to flip.
+
+## 5. The map
+
+The current board is a 36 × 36 slab built around a single road. A MOBA map needs room for three lanes, a river, jungle camps and two bases. Plan:
+
+- **`shared/map/gen.ts`** produces a `MapDef`:
+  - lane polylines (reuse `catmull`, `resample` and `relax` from `30-layout.js`)
+  - river polyline (reuse the stream generator)
+  - base positions, tower and structure spots
+  - jungle camp spots
+  - a walkability grid with 0.5-unit cells
+  - a height function
+
+  The map is mirrored, so both teams get a fair layout.
+- The backend uses the walkability grid and heights. The frontend builds terrain, props and flora from the same `MapDef` and seed.
+- **Map size**: start around **96 × 96** with **one lane** (milestone M2), then grow to three lanes (M4).
+- **The scale-up is the biggest technical risk on the frontend side.** The current renderer assumes a small board seen whole. On a bigger map we need:
+  - terrain in chunks with frustum culling
+  - a shadow camera that follows the view instead of covering the whole board
+  - props pulled in by distance
+  - the tilt-shift focus following the hero
+
+  `CHUNK` and `NCH` in `30-layout.js` show the terrain is already chunked. That helps, but needs checking at scale.
+
+## 6. What to do with each legacy file
+
+| Legacy file | Goes to | Work |
+| --- | --- | --- |
+| `00-util.js` | `shared/math.ts` | Easy. Add types. |
+| `10-gfx.js` | `client/render/` | Easy. Already mostly self-contained. |
+| `20-post.js` | `client/render/` | Easy. Uncouple 2 reads of game state. |
+| `29-biome.js` | `client/world/biome.ts` (look) + `shared/map` (anything gameplay needs) | Easy. |
+| `30-layout.js` | `shared/map/gen.ts` | Medium. Keep the curve helpers, write a new lane and base layout. |
+| `31-terrain.js` | `client/world/terrain.ts` | Medium–hard. Build from `MapDef`. Scale-up risk. `pathAt` and `pathNear` move to `shared`. |
+| `32-props.js`, `33-flora.js` | `client/world/` | Medium. Place by `MapDef` instead of road and pads. |
+| `40-fx.js`, `41-weather.js` | `client/fx/` | Easy–medium. Stop using the gameplay random numbers. Trigger from events. |
+| `50-rig.js`, `51-bestiary.js` | `client/actors/` | Medium. Rigs read `UnitState` plus the client-side view object. Add hero rigs. |
+| `60-towers.js` | Meshes and build animation → `client/actors/structures.ts`. Logic → rewritten in `sim/systems/towers.ts` | Split. |
+| `61-monsters.js` | `MON` table → `shared/data/units.ts` (named fields). Drawing → `client/actors`. Logic → rewritten in `sim/` | Split. Mechanics like split, summon, aura, regen, frenzy and stomp become reusable effects for both creeps and abilities. |
+| `62-game.js` | Waves and AI commander: **dropped**. Some balance ideas carry over. | Rewrite. |
+| `70-pixelfont.js` | `client/ui/` | Easy. |
+| `72-ui.js` | `client/ui/`, `client/input/` | Rewrite. A MOBA HUD is different (ability bar, portrait, minimap, shop). Keep the touch and gesture handling. |
+| `80-audio.js` | `client/audio/` | Easy. Add a mapping from events to sounds. |
+| `90-main.js` | Camera → `client/render/camera.ts`. Loop → `client/main.ts` | Medium. The camera gains follow-the-hero and edge-pan. |
+
+## 7. Milestones
+
+Each one ends with something playable or checkable and a clear "done" test.
+
+### M0: Tooling (small)
+- Add Vite, TypeScript (strict), ESLint and vitest. Set up a single-file build.
+- Move `src/` and `index.html` to `legacy/`, unchanged, so the old game stays playable for reference.
+- ESLint rule: no `three`, DOM or `Math.random` in `sim/` or `shared/`.
+- CI on GitHub Actions: type-check, lint, tests, build.
+- Move `media/gameplay-20s.mp4` out of git or into Git LFS (see the clean-up note below).
+- **Done when:** `npm run build` produces `dist/index.html`, CI is green, and the legacy game still opens.
+
+### M1: The boundary, with nothing on screen yet (small–medium)
+- `shared/protocol.ts`, `sim/index.ts` with state, tick, entity storage and the random number generator.
+- A flat test map: a walkability grid, no visuals.
+- Units can move (A* on the grid) and fight (melee and ranged auto-attack, wind-up and recovery, projectiles).
+- Headless test harness: `runSim(seed, commandScript, ticks)` returns a hash of the final state and the event log.
+- **Done when:**
+  - Tests pass in Node: two units path around an obstacle and fight to the death.
+  - The same seed and commands always give the same state hash.
+  - The state survives a JSON round trip mid-match and continues identically.
+
+### M2: First playable, one lane (medium–large)
+- Frontend renderer, post-processing, camera, rigs, effects and audio ported into `client/`. They read snapshots and smooth between ticks.
+- `MapDef` with one lane and two bases. Terrain, props and flora built from it, in one biome (Ashen Pass).
+- Backend: creep waves from both bases every 30 s, lane following, aggro rules (creeps go after a hero who attacks an enemy hero), two towers and a core per team, gold for last hits.
+- One hero. Right-click to move or attack, `A` + click to attack-move, `S` to stop. Camera follows the hero, with edge-pan and the existing zoom.
+- Minimal HUD: hero HP, gold, creep score, game clock.
+- **Done when:** you can play from start to finish and destroy the enemy core, and it runs the same in `#worker=1` mode.
+
+### M3: Heroes and abilities (medium–large)
+- The ability system: targeting (none, unit, point, direction), cast points, cooldowns, mana, scaling by level.
+- An effects system (slow, stun, damage over time, shield, aura, summon, knockback). Many of these generalize mechanics the monsters already have.
+- 2–3 heroes with 4 abilities each, plus XP and levels (1–12 to start).
+- HUD: ability bar with cooldowns, portrait, and range indicators while targeting. Keyboard Q/W/E/R plus a touch-friendly ability bar.
+- **Done when:** both heroes are playable and each ability has a backend test.
+
+### M4: Bots and the full map (large)
+- Bot heroes:
+  - laning (last hits, keeping range, respecting towers)
+  - retreating on low HP
+  - fights (focus the weakest target, use abilities when they're ready)
+  - pushing towers
+  - tuneable difficulty
+- Three lanes, a river and jungle camps (the bestiary monsters become neutrals). Fog of war per team, and a minimap.
+- Scaling the renderer up to the full map (see section 5).
+- **Done when:** a 1v1 against a bot is a real match, and 3v3 with bots runs at 60 fps on a mid-range laptop.
+
+### M5: Depth (open-ended)
+- Items and a shop, respawn timers, buyback, objectives (a boss from the bestiary as a Roshan-like), the five biomes as map themes, and a post-match screen.
+
+### Later: Multiplayer
+- Run `sim/` on a Node server behind a `WebSocketBridge`.
+- Send snapshot diffs.
+- Let each client predict its own hero's movement and correct when the server disagrees.
+- Interest management, so each client is only sent what it can see. This is also what prevents map hacks.
+
+If milestones M0–M5 follow the rules above, this is new code around an unchanged backend.
+
+## 8. Testing
+
+- **Headless backend tests** (vitest, Node): unit tests per system, plus scripted scenarios ("a creep wave meets a tower", "a stun stops a channelled cast").
+- **Golden replays:** a few seeds with command scripts, checked against stored state hashes. These catch unintended balance or logic changes. When a change is intended, regenerate them on purpose.
+- **Boundary checks:** the ESLint import rules, a JSON round-trip test, and a CI job that runs the bundled backend in plain Node.
+- **Frontend smoke test:** headless Chromium (as in `tools/cdp.js`) loads the build, plays 60 s of a bot-vs-bot match, and fails on any exception. It also saves a screenshot to look at.
+- **Bot-vs-bot soak test:** runs 100 headless matches at full speed, checks they all end, and checks for runaway entity counts.
+
+## 9. Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| The renderer doesn't scale from the 36-unit board to a ~96–150 unit map | Chunked terrain, culling, a shadow camera that follows the view. Measure performance in M2 with the one-lane map before building three lanes. |
+| Combat feels floaty because the frontend smooths between snapshots | The backend owns attack timing. The frontend plays wind-up animations as soon as the attack event arrives. A 30 Hz tick, with 60 Hz as a fallback. |
+| Bot AI eats a lot of time | Start with a simple scored decision list. Keep bot code in the backend so it uses the same commands a player does. |
+| Scope creep (MOBAs are huge) | Hold the milestone "done" tests. Hero count and items stay small until M4 feels good. |
+| The visual identity is lost on a bigger, busier map | Keep the tilt-shift miniature look and lighting-led style. The camera stays close and follows the hero, so it still reads as a diorama. |
+| Legacy code is dense and slow to port | Port by behaviour, not line by line. Use the legacy build as the visual reference, with side-by-side screenshots. |
+
+## 10. Housekeeping
+
+- **README links.** They point to another account's GitHub Pages deployment. Repoint them, or replace them once this repo deploys its own build.
+- **Repo size.** `.git` is about 92 MB, mostly copies of the 31 MB video. Moving it to LFS or a release asset stops the growth. Shrinking the history would mean a history rewrite, which needs your explicit go-ahead.
+- **Committed build.** `index.html` will no longer be committed to the main branch. CI builds it and deploys to GitHub Pages.
+
+## 11. Open questions for you
+
+1. **Hero count and team size for the first real match:** 1v1, or 3v3 with bots?
+2. **Controls:** classic right-click-to-move (Dota/LoL), or WASD movement with aimed abilities (more action game)? This changes the order and targeting system early, so it's best decided before M2.
+3. **Theme:** keep the dark-fantasy setting with the current bestiary as creeps and neutrals, with the heroes as new characters?
+4. **Touch:** keep phones as a first-class target from day one? The current game supports them, but MOBA controls on touch are a design problem of their own.
