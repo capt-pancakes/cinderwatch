@@ -18,7 +18,8 @@ const backendOnly = {
 };
 
 export default tseslint.config(
-  { ignores: ['dist', 'legacy', 'node_modules', 'media'] },
+  // client/engine/legacy is the legacy renderer, kept as-is while it is moved into typed modules.
+  { ignores: ['dist', 'legacy', 'node_modules', 'media', 'client/engine/legacy'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -29,7 +30,7 @@ export default tseslint.config(
   },
   { files: ['client/**/*.ts'], languageOptions: { globals: globals.browser } },
   { files: ['sim/**/*.ts', 'shared/**/*.ts'], ignores: ['**/*.test.ts'], rules: backendOnly },
-  { files: ['**/*.test.ts', 'vite.config.ts', 'eslint.config.js'], languageOptions: { globals: globals.node } },
+  { files: ['**/*.test.ts', 'vite.config.ts', 'eslint.config.js', 'tools/**/*.ts'], languageOptions: { globals: globals.node } },
   // Node scripts; page.evaluate callbacks inside them run in the browser.
   { files: ['tools/**/*.mjs'], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
 );

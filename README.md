@@ -4,7 +4,7 @@ A single-player MOBA, in progress, built on the renderer, models and sound of th
 
 The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The original tower defense is kept, still playable, in [`legacy/`](legacy/README.md).
 
-**Status: milestone M1 done.** The backend has units, pathfinding, melee and ranged combat, and orders. The page is a plain debug view of it (the real renderer comes over in M2), but the controls are real.
+**Status: milestone M2 done: the first playable match.** One lane, creep waves from both bases, two towers and a core per side, last-hit gold and hero respawns, drawn with the Cinderwatch renderer. Push down the lane and destroy the enemy core. Abilities come in M3.
 
 | Input | Action |
 | --- | --- |
@@ -13,6 +13,9 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | `A`, then left-click | Attack-move: fight anything on the way |
 | `S` / `H` | Stop / hold position |
 | Shift + any order | Queue it after the current one |
+| Space | Follow your hero again |
+| Mouse at the screen edge, or middle-drag | Look around |
+| Mouse wheel | Zoom |
 | `R` | Restart |
 
 ## Layout
@@ -21,7 +24,7 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | --- | --- |
 | `shared/` | Code both sides use: math, seeded random numbers, noise, unit stats (`data/`), maps and the navigation grid (`map/`), and `protocol.ts`, the commands, events and snapshots that pass between them |
 | `sim/` | The backend: all game logic, as a fixed 30 Hz simulation. `systems/` holds commands, unit behaviour, movement and physics; `nav.ts` is the pathfinder; `harness.ts` runs scripted matches headless |
-| `client/` | The frontend: rendering, input, sound and UI |
+| `client/` | The frontend: input and HUD (`main.ts`), the link to the backend (`bridge.ts`, `sim.worker.ts`), and the renderer (`engine/world.ts`, driving the legacy rendering code forked into `engine/legacy/`) |
 | `tools/` | Development scripts |
 | `legacy/` | The original game and its build and recording tools |
 | `docs/` | The plan |
@@ -45,7 +48,7 @@ npm test           # unit tests only
 npm run smoke      # load dist/index.html in headless Chromium and fail on errors (needs playwright)
 ```
 
-URL flags: `#seed=N` fixes the match seed.
+URL flags: `#seed=N` fixes the match seed, `#worker=1` runs the backend in a Web Worker, `#biome=N` picks the look, `#cam=x,z,zoom` pins the camera and `#ff=seconds` fast-forwards (the last two are for screenshots).
 
 ## License
 

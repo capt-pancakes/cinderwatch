@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "lib": ["ES2022"], "types": ["node"] },
-  "include": ["**/*.test.ts", "vite.config.ts"],
+  "compilerOptions": {
+    "allowImportingTsExtensions": true, "lib": ["ES2022"], "types": ["node"] },
+  "include": ["**/*.test.ts", "vite.config.ts", "tools/**/*.ts"],
   "exclude": ["node_modules", "dist", "legacy"]
 }

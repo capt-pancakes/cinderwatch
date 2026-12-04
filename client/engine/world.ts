@@ -1,0 +1,522 @@
+// The Cinderwatch renderer, driven by backend snapshots.
+//
+// The legacy engine (client/engine/legacy, loaded through the
+// `virtual:legacy-engine` plugin) owns the scene: terrain, lighting, post
+// effects, particles and the instanced character rigs. This file is the only
+// place that talks to it. It knows nothing about game rules: it is handed
+// units already smoothed between ticks, plus the events of each tick, and
+// turns them into poses, effects and a camera.
+
+import * as THREE from 'three';
+import { createLegacyEngine, type LegacyEngine } from 'virtual:legacy-engine';
+import { unitDef } from '../../shared/data/units';
+import type { MapSpec } from '../../shared/map/spec';
+import type { EntityId, SimEvent, Team, UnitState } from '../../shared/protocol';
+
+/** A unit as the renderer sees it: a snapshot unit, smoothed. */
+export interface DrawUnit extends UnitState {
+  /** Ground speed this frame, world units per second. */
+  speed: number;
+}
+export interface DrawProjectile {
+  id: EntityId;
+  src: EntityId;
+  target: EntityId;
+  x: number;
+  z: number;
+}
+
+// Rig entity: the bag of pose fields rigHuman() reads.
+interface Rig {
+  x: number; y: number; z: number; yaw: number;
+  ph: number; mv: number; atk: number; flash: number; flinch: number; scale: number;
+  tint: number[] | null; weapon: unknown; wScale: number; shield: unknown;
+  bow?: boolean; draw?: number; pitch?: number; helm?: boolean; plate?: boolean; heavy?: boolean;
+}
+interface UnitView {
+  kind: string;
+  team: Team;
+  e: Rig;
+  hero: boolean;
+  /** Light the hero carries, in the legacy torch-light pool. */
+  light?: { lI: number; lx: number; ly: number; lz: number; alive: boolean; lseed: number; lCol: number };
+}
+interface TowerView {
+  t: LegacyTower;
+  team: Team;
+  aim: EntityId | null;
+  aimT: number;
+  windup: number;
+  animT: number;
+  attacking: boolean;
+}
+interface CoreView {
+  mesh: THREE.Mesh;
+  x: number; y: number; z: number;
+  flame: { on: number };
+}
+interface ArrowView {
+  x0: number; y0: number; z0: number;
+  dist0: number;
+  big: boolean;
+  ember: number;
+  x: number; y: number; z: number;
+  dx: number; dy: number; dz: number;
+  lI: number; lx: number; ly: number; lz: number; alive: boolean; lseed: number; lCol: number;
+}
+// Only the parts of the legacy Tower class used here.
+interface LegacyTower {
+  x: number; y: number; z: number; yaw: number;
+  bt: number; tEnd: number; lvl: number; appear: number;
+  group: THREE.Group;
+  em: { on: number; alive: boolean; r: number; g: number; b: number; I: number };
+  flame: { on: number; r: number; g: number; b: number } | null;
+  flame2: { on: number; r: number; g: number; b: number } | null;
+  archers: { l: number[]; yaw: number; draw: number; e: Rig }[];
+  update(dt: number): void;
+  w(l: number[], out: { x: number; y: number; z: number }): { x: number; y: number; z: number };
+  clearModel(keep: boolean): void;
+}
+
+export interface HealthBar {
+  x: number; y: number; z: number;
+  frac: number;
+  team: Team;
+  hero: boolean;
+  structure: boolean;
+  invulnerable: boolean;
+  full: boolean;
+}
+
+const TEAM_FIRE = [[1, 0.56, 0.26], [0.26, 0.5, 1]] as const;
+const SKEL_EYE = [0.058, 0.185, 0.152, 0.07] as const;
+
+export class World {
+  readonly E: LegacyEngine;
+  readonly map: MapSpec;
+  /** Board terrain height, for picking and overlays. */
+  readonly heightAt: (x: number, z: number) => number;
+  readonly bars: HealthBar[] = [];
+  private readonly B: LegacyEngine;
+  private readonly units = new Map<EntityId, UnitView>();
+  private readonly towers = new Map<EntityId, TowerView>();
+  private readonly cores = new Map<EntityId, CoreView>();
+  private readonly arrows = new Map<EntityId, ArrowView>();
+  private readonly lastSeen = new Map<EntityId, DrawUnit>();
+  private readonly moonPos: number[];
+  private nextEmitter = 0;
+  private t = 0;
+  private lastHorn = -99;
+  private readonly hud: HTMLCanvasElement;
+
+  constructor(map: MapSpec, biome = 0) {
+    const E = (this.E = createLegacyEngine({ UI: {} }));
+    this.map = map;
+    E.initRenderer();
+    E.initMaterials();
+    E.resizeRenderer();
+    E.initLights();
+    E.initFX();
+    E.initWeather();
+    E.initKits();
+    const B = (this.B = E.buildMobaBoard(map, biome));
+    E.G.B = B;
+    E.R.scene.add(B.group);
+    E.setBiomeLook(B, true);
+    this.moonPos = [...E.LT.moon.position.toArray()];
+    E.FX.groundAt = B.heightAt;
+    E.LT.beaconBase = 520; // the old board's beacon lit the whole slab; here it marks your base
+    this.heightAt = B.heightAt;
+    E.CAM.yaw = 0; // your base bottom left, theirs top right
+    E.CAM.elev = (44 * Math.PI) / 180;
+    E.CAM.zoom = 1;
+    this.hud = document.getElementById('hud') as HTMLCanvasElement;
+    window.addEventListener('resize', () => E.resizeRenderer());
+    // Browsers only allow sound after the player does something.
+    const unlock = (): void => { E.AU.unlock(); };
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+  }
+
+  get camera(): THREE.OrthographicCamera {
+    return this.E.R.cam;
+  }
+
+  // ------------------------------------------------------------ events
+
+  /** Effects for one tick's events. Call before draw() for that tick. */
+  event(e: SimEvent): void {
+    const E = this.E;
+    if (e.t === 'hit') {
+      const dst = this.lastSeen.get(e.dst), v = this.units.get(e.dst);
+      if (v) { v.e.flash = 1; v.e.flinch = 1; }
+      if (!dst) return;
+      const y = this.heightAt(dst.x, dst.z) + (unitDef(dst.kind).category === 'structure' ? 2 : 0.8);
+      const src = this.lastSeen.get(e.src);
+      const ranged = !!src && !!unitDef(src.kind).attack?.projectileSpeed;
+      E.fxSparks(dst.x, y, dst.z, ranged ? 5 : 7, 3, 3, 1.5, 0.4, { size: 0.055, grav: 6 });
+      if (ranged) E.fxTimed(2, dst.x, y, dst.z, 0.9, 0.9, 1.6, 0.8, 0.25, 0.8, 0.12);
+      if (ranged) E.sfx('arrowHit', dst.x, dst.z, 0.5, E.rnd());
+      else E.sfx(dst.team === 1 ? 'clash' : 'slash', dst.x, dst.z, 0.45, E.rnd());
+    } else if (e.t === 'attack') {
+      const tv = this.towers.get(e.src);
+      if (tv) { tv.aim = e.dst; tv.aimT = 3; }
+    } else if (e.t === 'death') {
+      this.kill(e.id);
+    } else if (e.t === 'spawn') {
+      // A wave is several spawns in one tick: one horn for all of them.
+      if (this.t - this.lastHorn > 5) { this.lastHorn = this.t; E.sfx('horn', E.CAM.x, E.CAM.z, 0.6); }
+    } else if (e.t === 'gold') {
+      E.sfx('coin', e.x, e.z, 0.7, E.rnd());
+    } else if (e.t === 'victory') {
+      E.sfx(e.team === 0 ? 'hornBoss' : 'beaconOut', E.CAM.x, E.CAM.z, 1);
+    }
+  }
+
+  private kill(id: EntityId): void {
+    const E = this.E, last = this.lastSeen.get(id);
+    const uv = this.units.get(id);
+    if (uv && last) {
+      const a = last.facing + Math.PI; // thrown backwards
+      const ix = Math.sin(a) * 1.4, iz = Math.cos(a) * 1.4;
+      this.pose(uv, last, 0);
+      E.shatter((e: Rig) => this.rig(uv, e), uv.e, [ix, 0.8, iz], { spread: 0.9, life: uv.hero ? 1.6 : 0.8 });
+      E.fxDust(uv.e.x, uv.e.y + 0.1, uv.e.z, 3, 0.5, { a: 0.35 });
+      E.sfx(uv.team === 0 ? 'footmanDie' : 'boneRattle', uv.e.x, uv.e.z, 0.8, E.rnd());
+      if (uv.light) uv.light.alive = false;
+      this.units.delete(id);
+    }
+    const tv = this.towers.get(id);
+    if (tv) {
+      const t = tv.t;
+      E.fxExplosion(t.x, t.y + 1.5, t.z, 1.4);
+      E.sfx('crumble', t.x, t.z, 1);
+      for (let i = 0; i < 40; i++) {
+        const a = E.rnd() * Math.PI * 2, s = E.rr(1, 4);
+        const m = new THREE.Matrix4().makeTranslation(t.x + Math.cos(a) * 0.6, t.y + E.rr(0.5, 4), t.z + Math.sin(a) * 0.6);
+        m.scale(new THREE.Vector3().setScalar(E.rr(0.8, 2.2)));
+        E.addDebris(E.KIT.rubble, m, null, Math.cos(a) * s, E.rr(2, 6), Math.sin(a) * s, E.rr(3, 9), E.rr(3, 6), {});
+      }
+      t.clearModel(false);
+      t.group.parent?.remove(t.group);
+      t.em.alive = false;
+      this.towers.delete(id);
+    }
+    const cv = this.cores.get(id);
+    if (cv) {
+      E.fxExplosion(cv.x, cv.y + 4, cv.z, 2.2);
+      E.sfx('explode', cv.x, cv.z, 1);
+      cv.flame.on = 0;
+      cv.mesh.visible = false;
+      this.cores.delete(id);
+    }
+    this.lastSeen.delete(id);
+  }
+
+  // ------------------------------------------------------------ drawing
+
+  /** Draw one frame. `units` and `projectiles` are already smoothed. */
+  draw(dt: number, units: readonly DrawUnit[], projectiles: readonly DrawProjectile[], focus: { x: number; z: number }): void {
+    const E = this.E, G = E.G;
+    this.t += dt;
+    G.t = this.t;
+    E.SH.uTime.value = this.t;
+    E.beginParts();
+    this.bars.length = 0;
+    E.updateFX(dt, this.t);
+
+    const torches: object[] = [];
+    for (const u of units) {
+      this.lastSeen.set(u.id, u);
+      const def = unitDef(u.kind);
+      if (u.kind === 'tower') this.drawTower(u, dt);
+      else if (u.kind === 'core') this.drawCore(u);
+      else {
+        let v = this.units.get(u.id);
+        if (!v) this.units.set(u.id, (v = this.makeUnit(u)));
+        this.pose(v, u, dt);
+        const M = this.rig(v, v.e);
+        if (u.team === 1) this.eyes(M, v.e.scale);
+        if (v.hero) E.FX.add.push(u.x, v.e.y + 0.06, u.z, 1.9, 1.9, 0, 0, 0.5, 0.9, 0.35, 0.35, 4, 0, 0.52, 1);
+        if (v.light) {
+          v.light.lx = u.x; v.light.ly = v.e.y + 2.2; v.light.lz = u.z;
+          torches.push(v.light);
+        }
+      }
+      const top = u.kind === 'tower' ? 5.2 : u.kind === 'core' ? 10.2 : (v_top(u.kind) * (this.units.get(u.id)?.e.scale ?? 1));
+      this.bars.push({
+        x: u.x, y: this.heightAt(u.x, u.z) + top, z: u.z,
+        frac: Math.max(0, u.hp / u.hpMax), team: u.team,
+        hero: def.category === 'hero', structure: def.category === 'structure',
+        invulnerable: u.invulnerable, full: u.hp >= u.hpMax,
+      });
+    }
+
+    // Projectiles: flaming arrows, arcing from the shooter to the target.
+    const live = new Set<EntityId>();
+    for (const p of projectiles) {
+      live.add(p.id);
+      const tgt = this.lastSeen.get(p.target);
+      const ty = tgt ? this.heightAt(tgt.x, tgt.z) + (tgt.kind === 'tower' || tgt.kind === 'core' ? 2 : 0.8) : this.heightAt(p.x, p.z) + 0.8;
+      const tx = tgt?.x ?? p.x, tz = tgt?.z ?? p.z;
+      let a = this.arrows.get(p.id);
+      if (!a) {
+        const src = this.lastSeen.get(p.src);
+        const big = src?.kind === 'tower';
+        const y0 = this.heightAt(p.x, p.z) + (big ? 4.2 : 1.1);
+        a = { x0: p.x, y0, z0: p.z, dist0: Math.max(0.5, Math.hypot(tx - p.x, tz - p.z)), big, ember: 0, x: p.x, y: y0, z: p.z, dx: 0, dy: 0, dz: 1, lI: big ? 28 : 16, lx: p.x, ly: y0, lz: p.z, alive: true, lseed: E.rnd() * 9, lCol: 0xff9040 };
+        this.arrows.set(p.id, a);
+        E.sfx('bow', p.x, p.z, 0.5, E.rnd());
+      }
+      const u = Math.min(1, Math.max(0, 1 - Math.hypot(tx - p.x, tz - p.z) / a.dist0));
+      const px = a.x, py = a.y, pz = a.z;
+      a.x = p.x; a.z = p.z;
+      a.y = a.y0 + (ty - a.y0) * u + (0.25 + a.dist0 * 0.06) * 4 * u * (1 - u);
+      const dx = a.x - px, dy = a.y - py, dz = a.z - pz, l = Math.hypot(dx, dy, dz);
+      if (l > 1e-4) { a.dx = dx / l; a.dy = dy / l; a.dz = dz / l; }
+      a.lx = a.x; a.ly = a.y; a.lz = a.z;
+      E.KIT.arrow.put(E.arrowMatrix(a.x, a.y, a.z, a.dx, a.dy, a.dz), 0, null);
+      const hx = a.x + a.dx * 0.25, hy = a.y + a.dy * 0.25, hz = a.z + a.dz * 0.25, k = a.big ? 1.6 : 1;
+      E.FX.segs.push(hx, hy, hz, 0.055 * k, hx - a.dx * 0.95 * k, hy - a.dy * 0.95 * k, hz - a.dz * 0.95 * k, 0, 2.6, 1.05, 0.25, 0.85);
+      E.FX.add.push(hx, hy, hz, 0.3 * k, 0.3 * k, 0, 0, 3.6, 1.9, 0.5, 1, 0, 0, 0, 0);
+      E.FX.add.push(hx, hy, hz, 1.0 * k, 1.0 * k, 0, 0, 1, 0.45, 0.12, 0.22, 2, 0, 0, 0);
+      a.ember += dt * 26;
+      while (a.ember > 1) { a.ember -= 1; E.fxPart(hx, hy, hz, E.rr(-0.4, 0.4), E.rr(-0.1, 0.6), E.rr(-0.4, 0.4), E.rr(0.25, 0.6), 0.05, 2.6, 1.1, 0.2, { drag: 1.5, rise: 0.6 }); }
+      torches.push(a);
+    }
+    for (const [id, a] of this.arrows) if (!live.has(id)) { a.alive = false; this.arrows.delete(id); }
+
+    E.updateDebris(dt, E.FX.groundAt, () => {});
+
+    // Camera and lights.
+    const CAM = E.CAM;
+    CAM.x = focus.x; CAM.z = focus.z; CAM.y = 0.4;
+    // The moon's shadow map only covers ±31 units: carry it with the view.
+    E.LT.moon.position.set(this.moonPos[0]! + CAM.x, this.moonPos[1]!, this.moonPos[2]! + CAM.z);
+    E.LT.moon.target.position.set(CAM.x, 0, CAM.z);
+    E.LT.moon.target.updateMatrixWorld();
+    E.updateLights(dt, this.t, CAM.x, CAM.z);
+    E.updateTorchLights(dt, torches, CAM.x, CAM.z);
+    E.collectMistLights();
+    E.endParts();
+    E.endFX();
+
+    if (E.AU.ready) {
+      let lit = 0;
+      for (const tv of this.towers.values()) if (tv.t.em.on > 0.5) lit++;
+      E.AU.setAmbience(Math.min(1, 0.35 + lit * 0.06), Math.min(1, 0.5 * this.B.bio.wind), 0);
+    }
+    E.AU.update(dt);
+    E.R.frameDt = dt;
+    E.R.fade = Math.min(1, E.R.fade + dt * 1.6);
+    E.applyCamera();
+    E.R.dofD = 22; // applyCamera measures this from the old 36-unit board
+    E.renderFrame();
+    this.drawBars();
+  }
+
+  private makeUnit(u: UnitState): UnitView {
+    const E = this.E, I = E.KIT.item, hero = unitDef(u.kind).category === 'hero';
+    const e: Rig = { x: u.x, y: 0, z: u.z, yaw: u.facing, ph: E.rnd() * 6, mv: 0, atk: -1, flash: 0, flinch: 0, scale: 0.9, tint: null, weapon: null, wScale: 1, shield: null };
+    if (hero) {
+      Object.assign(e, { scale: 1.22, weapon: I.sword, wScale: 1.3, shield: I.shieldR, helm: true, plate: true, tint: [1.08, 1, 0.9] });
+    } else if (u.kind === 'archer') {
+      Object.assign(e, { bow: true, draw: 0, pitch: 0, tint: u.team === 0 ? [1, 0.9, 0.7] : null });
+    } else {
+      Object.assign(e, u.team === 0 ? { weapon: I.blade, shield: I.shieldH } : { weapon: I.sword });
+    }
+    const v: UnitView = { kind: u.kind, team: u.team, e, hero };
+    if (hero) v.light = { lI: 26, lx: u.x, ly: 2, lz: u.z, alive: true, lseed: E.rnd() * 9, lCol: 0xffb070 };
+    return v;
+  }
+
+  /** Pose a rig from a unit: walk cycle from ground speed, attack swing from the backend's attack timing. */
+  private pose(v: UnitView, u: DrawUnit, dt: number): void {
+    const E = this.E, e = v.e, def = unitDef(u.kind), atk = def.attack;
+    e.x = u.x; e.z = u.z; e.y = this.heightAt(u.x, u.z); e.yaw = u.facing;
+    const moving = u.speed > 0.3 && u.anim !== 'attack';
+    e.mv = E.damp(e.mv, moving ? Math.min(1, u.speed / 2.4) : 0, 10, dt);
+    e.ph += dt * u.speed * 4.4 / e.scale;
+    e.flash = Math.max(0, e.flash - dt * 6);
+    e.flinch = Math.max(0, e.flinch - dt * 7);
+    e.atk = -1;
+    if (atk && u.anim === 'attack') {
+      // The blow lands when the windup ends: map that onto the rig's strike (t ≈ 0.45).
+      const t = u.animT;
+      if (e.bow) {
+        e.draw = Math.min(1, t / atk.windup);
+        if (t > atk.windup) e.draw = 0;
+      } else {
+        e.atk = t < atk.windup ? 0.45 * (t / atk.windup) : Math.min(0.999, 0.45 + 0.55 * ((t - atk.windup) / atk.backswing));
+      }
+    } else if (e.bow) e.draw = E.damp(e.draw ?? 0, 0, 6, dt);
+    if (e.bow) e.pitch = 0.1;
+  }
+
+  private rig(v: UnitView, e: Rig): THREE.Matrix4 {
+    const E = this.E;
+    return v.team === 0 ? E.rigHuman(E.KIT.foot, E.SPEC.foot, e) : E.rigHuman(E.KIT.skel, E.SPEC.skel, e);
+  }
+
+  /** The skeletons' glowing eyes, as drawMonster() does them. */
+  private eyes(M: THREE.Matrix4, sc: number): void {
+    const E = this.E, ey = SKEL_EYE, c = [3.4, 0.9, 0.2], v = E._tv, tw = 0.8 + 0.2 * Math.sin(this.t * 9);
+    for (const sg of [-1, 1]) {
+      v.set(sg * ey[0], ey[1], ey[2]).applyMatrix4(M);
+      E.FX.add.push(v.x, v.y, v.z, ey[3] * sc * 1.5, ey[3] * sc * 1.5, 0, 0, c[0], c[1], c[2], tw, 0, 0, 0, 0);
+    }
+    v.set(0, ey[1], ey[2]).applyMatrix4(M);
+    E.FX.add.push(v.x, v.y, v.z, ey[3] * sc * 9, ey[3] * sc * 9, 0, 0, c[0]! * 0.3, c[1]! * 0.3, c[2]! * 0.3, 0.5 * tw, 2, 0, 0, 0);
+  }
+
+  // A tower is the legacy archer tower, built instantly, its archers aimed by the backend's choice of target.
+  private drawTower(u: DrawUnit, dt: number): void {
+    const E = this.E;
+    let tv = this.towers.get(u.id);
+    if (!tv) {
+      const y = this.heightAt(u.x, u.z), core = this.map.structures.find((s) => s.kind === 'core' && s.team !== u.team);
+      const face = core ? Math.atan2(core.x - u.x, core.z - u.z) : 0;
+      const pad = { x: u.x, y, z: u.z, face, s: 0, tower: null };
+      const t: LegacyTower = new E.Tower(pad, 'archer', this.nextEmitter++);
+      const tier = this.map.structures.find((s) => Math.hypot(s.x - u.x, s.z - u.z) < 0.5)?.tier ?? 1;
+      if (tier >= 2) { t.lvl = 2; t.clearModel(true); (t as unknown as { begin(): void }).begin(); }
+      t.bt = t.tEnd;
+      t.update(0); // finishes the build
+      const fire = TEAM_FIRE[u.team];
+      Object.assign(t.em, { r: fire[0], g: fire[1], b: fire[2] });
+      for (const f of [t.flame, t.flame2]) if (f) Object.assign(f, { r: fire[0], g: fire[1], b: fire[2] });
+      tv = { t, team: u.team, aim: null, aimT: 0, windup: unitDef('tower').attack!.windup, animT: 0, attacking: false };
+      this.towers.set(u.id, tv);
+    }
+    const t = tv.t;
+    t.appear = Math.min(1, t.appear + dt * 2.2);
+    t.em.on = E.damp(t.em.on, 1, 3, dt);
+    if (t.flame) t.flame.on = t.em.on;
+    if (t.flame2) t.flame2.on = t.em.on;
+    tv.aimT -= dt;
+    if (tv.aimT <= 0) tv.aim = null;
+    const tgt = tv.aim != null ? this.lastSeen.get(tv.aim) : undefined;
+    const p = { x: 0, y: 0, z: 0 };
+    for (const a of t.archers) {
+      t.w(a.l, p);
+      const e = a.e;
+      e.x = p.x; e.y = p.y; e.z = p.z; e.scale = 0.82;
+      if (tgt) {
+        a.yaw = E.angDamp(a.yaw, Math.atan2(tgt.x - p.x, tgt.z - p.z), 12, dt);
+        e.pitch = E.clamp(Math.atan2(this.heightAt(tgt.x, tgt.z) + 0.8 - (p.y + 1), Math.hypot(tgt.x - p.x, tgt.z - p.z)) * 0.7 + 0.2, -0.5, 0.6);
+        a.draw = u.anim === 'attack' && u.animT < tv.windup ? Math.min(1, u.animT / tv.windup) : Math.max(0, a.draw - dt * 6);
+      } else {
+        a.draw = Math.max(0, a.draw - dt * 3);
+        a.yaw = E.angDamp(a.yaw, t.yaw + Math.sin(this.t * 0.5 + a.l[0]! * 3) * 0.5, 2, dt);
+        e.pitch = E.damp(e.pitch ?? 0, 0, 4, dt);
+      }
+      e.yaw = a.yaw; e.draw = a.draw;
+      if (tv.team === 0) E.rigHuman(E.KIT.foot, E.SPEC.foot, e);
+      else { e.tint = null; const M = E.rigHuman(E.KIT.skel, E.SPEC.skel, e); this.eyes(M, e.scale); }
+    }
+  }
+
+  private drawCore(u: DrawUnit): void {
+    const E = this.E;
+    if (this.cores.has(u.id)) return;
+    const c = E.buildMobaCore(this.B, u.x, u.z, u.team);
+    E.R.scene.add(c.mesh);
+    const fire = TEAM_FIRE[u.team];
+    const flame = E.addFlame({ x: c.beacon.x, y: c.beacon.y, z: c.beacon.z, size: 0.75, layers: 2, glow: 0.6, r: fire[0], g: fire[1], b: fire[2] });
+    if (u.team === 0) E.LT.beaconPos = { x: c.beacon.x, y: c.beacon.y, z: c.beacon.z };
+    else {
+      E.LT.emitters[this.nextEmitter++] = { x: c.beacon.x, y: c.beacon.y + 0.3, z: c.beacon.z, r: fire[0], g: fire[1], b: fire[2], I: 220, range: 18, on: 1, alive: true, seed: 3, spot: false, dx: 0, dz: 0, fl: 1, _spot: 0 };
+    }
+    this.cores.set(u.id, { mesh: c.mesh, x: c.x, y: c.y, z: c.z, flame });
+  }
+
+  // ------------------------------------------------------------ overlay
+
+  /** Screen position, in CSS pixels, of a world point. */
+  project(x: number, y: number, z: number): { x: number; y: number } {
+    const v = this.E._pv ?? (this.E._pv = new THREE.Vector3());
+    (v as THREE.Vector3).set(x, y, z).project(this.camera);
+    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (1 - (v.y * 0.5 + 0.5)) * window.innerHeight };
+  }
+
+  private drawBars(): void {
+    const c = this.hud.getContext('2d');
+    if (!c) return;
+    const R = this.E.R, W = R.dw, H = R.dh, pix = Math.max(1, Math.round(R.dh / R.ih)), k = R.dpr || 1;
+    c.clearRect(0, 0, W, H);
+    for (const b of this.bars) {
+      if (b.full && !b.hero && !b.structure) continue;
+      const p = this.project(b.x, b.y, b.z);
+      const w = (b.hero ? 16 : b.structure ? 22 : 9) * pix, h = (b.hero || b.structure ? 2 : 1) * pix;
+      const x = Math.round(p.x * k - w / 2), y = Math.round(p.y * k);
+      if (x < -w || x > W || y < 0 || y > H) continue;
+      c.globalAlpha = b.full ? 0.55 : 0.95;
+      c.fillStyle = '#08090c';
+      c.fillRect(x - pix, y - pix, w + 2 * pix, h + 2 * pix);
+      c.fillStyle = b.invulnerable ? '#8a93a2' : b.team === 0 ? (b.hero ? '#9be07a' : '#7fb6ea') : b.frac > 0.5 ? '#d9a13c' : b.frac > 0.25 ? '#e0762c' : '#e04a32';
+      c.fillRect(x, y, Math.max(pix, Math.round(w * b.frac)), h);
+    }
+    c.globalAlpha = 1;
+  }
+
+  // ------------------------------------------------------------ picking
+
+  private readonly ray = new THREE.Raycaster();
+  private readonly ndc = new THREE.Vector2();
+
+  /** The world ray under a screen point (CSS pixels). */
+  private rayAt(sx: number, sy: number): THREE.Ray {
+    this.ndc.set((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1);
+    this.ray.setFromCamera(this.ndc, this.camera);
+    return this.ray.ray;
+  }
+
+  /** The point on the terrain under a screen point. */
+  groundAt(sx: number, sy: number): { x: number; z: number } | null {
+    const r = this.rayAt(sx, sy), o = r.origin, d = r.direction;
+    if (d.y > -1e-4) return null;
+    let h = 0, x = 0, z = 0;
+    for (let i = 0; i < 4; i++) {
+      const s = (h - o.y) / d.y;
+      x = o.x + d.x * s; z = o.z + d.z * s;
+      h = this.heightAt(x, z);
+    }
+    return { x, z };
+  }
+
+  /** The unit drawn under a screen point, if any: tested against an upright capsule per unit. */
+  unitAt(sx: number, sy: number, units: readonly UnitState[], filter: (u: UnitState) => boolean): UnitState | undefined {
+    const r = this.rayAt(sx, sy), o = r.origin, d = r.direction;
+    let best: UnitState | undefined, bestD = Infinity;
+    for (const u of units) {
+      if (!filter(u)) continue;
+      const def = unitDef(u.kind), g = this.heightAt(u.x, u.z), top = u.kind === 'tower' ? 4.5 : u.kind === 'core' ? 8 : 1.5;
+      const rad = Math.max(0.55, def.radius + 0.25);
+      for (let k = 0; k <= 4; k++) {
+        const y = g + (top * k) / 4, s = (y - o.y) / d.y;
+        const dd = Math.hypot(o.x + d.x * s - u.x, o.z + d.z * s - u.z);
+        if (dd < rad && dd < bestD) { bestD = dd; best = u; }
+      }
+    }
+    return best;
+  }
+
+  /** A glow on the ground where an order was given. */
+  marker(x: number, z: number, kind: 'move' | 'attack' | 'attackMove'): void {
+    const c = kind === 'move' ? [0.5, 1.6, 0.6] : kind === 'attack' ? [2.2, 0.5, 0.3] : [2, 1.4, 0.4];
+    const y = this.heightAt(x, z) + 0.06;
+    this.E.fxTimed(4, x, y, z, 1.5, 1.5, c[0], c[1], c[2], 0.9, 0.45, { ground: true });
+    this.E.fxTimed(4, x, y, z, 0.6, 0.6, c[0]! * 1.5, c[1]! * 1.5, c[2]! * 1.5, 1, 0.3, { ground: true });
+  }
+
+  /** Zoom in or out, keeping within sensible limits. */
+  zoomBy(f: number): void {
+    const CAM = this.E.CAM;
+    CAM.zoom = Math.min(1.8, Math.max(0.25, CAM.zoom * f));
+  }
+}
+
+/** Rough height of a unit's head, for its health bar. */
+function v_top(kind: string): number {
+  return unitDef(kind).category === 'hero' ? 1.75 : 1.6;
+}

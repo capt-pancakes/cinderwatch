@@ -215,7 +215,7 @@ Each one ends with something playable or checkable and a clear "done" test.
 ### M0: Tooling (small) — done
 Delivered as planned, with these differences:
 - `sim/` and `shared/` are type-checked with no DOM types (`tsconfig.core.json`), so browser globals fail to compile there as well as failing lint.
-- three.js is now r187 from npm. The legacy code was written against r170, so expect small API differences when porting in M2.
+- three.js came from npm as r187. M2 pinned it to **r170**, the version the legacy shaders patch (`ShaderChunk` edits). Moving past r170 means re-checking those patches.
 - The video was **not** moved out of git yet. It needs a decision on where it should live (Git LFS, a release asset, or dropped). Until then, avoid re-recording it.
 - GitHub Pages deployment is not set up. CI builds `dist/index.html` and keeps it as a downloadable artifact.
 
@@ -247,7 +247,17 @@ Rules worth knowing, now in code:
   - The same seed and commands always give the same state hash.
   - The state survives a JSON round trip mid-match and continues identically.
 
-### M2: First playable, one lane (medium–large)
+### M2: First playable, one lane (medium–large) — done
+Delivered as planned, with these differences:
+- **The renderer is reused, not rewritten.** `client/engine/legacy/` is a fork of the legacy rendering files (terrain look, post effects, lights, particles, rigs, tower models, audio). A Vite plugin (`tools/legacy-engine-plugin.ts`) joins them into one module, `virtual:legacy-engine`, so they keep their shared scope without a rewrite. `client/engine/world.ts` is the only code that talks to it: it takes smoothed snapshot units and tick events and turns them into poses, effects, sounds and a camera. Typed modules can replace legacy files one at a time later.
+- **New in the fork:** `35-moba-board.js` builds the battlefield from a `MapSpec` (lane road, trees at the map's blockers, props, cliffs at the edge) and the cores (the old beacon tower, in team colours). The old game's board, monsters and UI files are left out.
+- **Look:** your side are the old footmen and archers with orange fire; the enemy are the skeleton horde with glowing eyes and cold blue fire. Towers are the old archer tower, its archers aimed at whatever the backend's tower targets. Deaths shatter into debris; towers and cores explode.
+- **Animation follows gameplay:** the swing's strike frame lines up with the end of the backend's windup, and bows draw over the windup.
+- **Camera:** follows the hero; edge-pan or middle-drag to look around, Space to snap back, wheel to zoom. The moon's shadow map moves with the view, since the map is larger than the old board.
+- **HUD:** the status line, plus health bars on a 2D overlay (`#hud`). A proper HUD comes with abilities in M3.
+- **Debug flags:** `#cam=x,z,zoom` pins the camera, `#ff=seconds` fast-forwards before the first frame (local backend only), `#biome=N` picks the look.
+- **Map size:** 80 × 80 rather than 96. It plays well at this size with one lane; revisit with three lanes in M4.
+
 - Frontend renderer, post-processing, camera, rigs, effects and audio ported into `client/`. They read snapshots and smooth between ticks.
 - `MapDef` with one lane and two bases. Terrain, props and flora built from it, in one biome (Ashen Pass).
 - Backend: creep waves from both bases every 30 s, lane following, aggro rules (creeps go after a hero who attacks an enemy hero), two towers and a core per team, gold for last hits.
