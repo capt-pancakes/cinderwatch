@@ -14,7 +14,7 @@ import { RULES } from '../shared/data/rules';
 import { clamp, damp, lerp } from '../shared/math';
 import { TICK_RATE } from '../shared/protocol';
 import type { Command, EntityId, SimEvent, Snapshot, UnitState } from '../shared/protocol';
-import { LocalBridge } from './bridge';
+import { createBridge, type Bridge } from './bridge';
 import { demoScenario } from './demo';
 
 const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
@@ -23,7 +23,8 @@ const seed = Number(hash.get('seed')) || 1 + Math.floor(Math.random() * 9000);
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 const status = document.getElementById('status') as HTMLElement;
 
-const bridge = new LocalBridge(demoScenario(seed));
+// `#worker=1`: run the backend in its own thread, talking only by message.
+const bridge: Bridge = await createBridge(demoScenario(seed), hash.get('worker') === '1');
 const map = bridge.map;
 
 // ------------------------------------------------------------------ scene
@@ -310,7 +311,7 @@ requestAnimationFrame(frame);
 // Handle for headless tests and debugging.
 declare global {
   interface Window {
-    __cw?: { bridge: LocalBridge; latest: () => Snapshot };
+    __cw?: { bridge: Bridge; latest: () => Snapshot };
   }
 }
 window.__cw = { bridge, latest: () => cur };

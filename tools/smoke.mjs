@@ -1,5 +1,7 @@
 // Frontend smoke test: load the built dist/index.html in headless Chromium,
-// let it run, and fail on any page error or if the backend stops ticking.
+// once with the backend in the page and once in a Web Worker. Each time,
+// right-click the ground and check the hero walks there: mouse -> command ->
+// backend -> snapshot -> screen. Fails on any page error.
 //
 //   npm run build && node tools/smoke.mjs [seconds] [screenshot.png]
 //
@@ -16,43 +18,51 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 
 const seconds = Number(process.argv[2] ?? 3);
 const shot = process.argv[3];
-const page_ = resolve('dist/index.html');
-if (!existsSync(page_)) {
+const file = resolve('dist/index.html');
+if (!existsSync(file)) {
   console.error('dist/index.html not found: run `npm run build` first');
   process.exit(1);
 }
 
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-const errors = [];
-page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
-page.on('console', (m) => { if (m.type() === 'error') errors.push(`console error: ${m.text()}`); });
+let failed = false;
 
-await page.goto(pathToFileURL(page_).href + '#seed=4');
-await page.waitForTimeout(1000);
+for (const mode of ['page', 'worker']) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(`console error: ${m.text()}`); });
 
-// Right-click the ground and check the hero walks: mouse -> command -> backend -> snapshot.
-const heroPos = () => page.evaluate(() => {
-  const s = window.__cw?.latest();
-  const h = s?.units.find((u) => u.id === s.players[0]?.hero);
-  return h ? [h.x, h.z] : null;
-});
-const before = await heroPos();
-await page.mouse.click(760, 520, { button: 'right' });
-await page.waitForTimeout(Math.max(1000, (seconds - 1) * 1000));
-const after = await heroPos();
-const tick = await page.evaluate(() => window.__cw?.latest()?.tick ?? -1);
-if (!before || !after) errors.push('no hero in the snapshot');
-else if (Math.hypot(after[0] - before[0], after[1] - before[1]) < 1) errors.push(`hero did not move after a right-click: ${before} -> ${after}`);
-if (shot) await page.screenshot({ path: shot });
-await browser.close();
+  await page.goto(pathToFileURL(file).href + '#seed=4' + (mode === 'worker' ? '&worker=1' : ''));
+  await page.waitForFunction(() => window.__cw, null, { timeout: 15000 }).catch(() => errors.push('the game never started'));
+  await page.waitForTimeout(1000);
 
-// The tab may be throttled in CI, so only ask for a fraction of real-time ticks.
-const minTicks = Math.floor(seconds * 30 * 0.25);
-if (tick < minTicks) errors.push(`backend reached tick ${tick} after ${seconds}s, expected at least ${minTicks}`);
+  const heroPos = () => page.evaluate(() => {
+    const s = window.__cw?.latest();
+    const h = s?.units.find((u) => u.id === s.players[0]?.hero);
+    return h ? [h.x, h.z] : null;
+  });
+  const before = await heroPos();
+  await page.mouse.click(760, 520, { button: 'right' });
+  await page.waitForTimeout(Math.max(1000, (seconds - 1) * 1000));
+  const after = await heroPos();
+  const tick = await page.evaluate(() => window.__cw?.latest()?.tick ?? -1);
+  if (shot && mode === 'page') await page.screenshot({ path: shot });
+  await page.close();
 
-if (errors.length) {
-  console.error(errors.join('\n'));
-  process.exit(1);
+  if (!before || !after) errors.push('no hero in the snapshot');
+  else if (Math.hypot(after[0] - before[0], after[1] - before[1]) < 1) errors.push(`hero did not move after a right-click: ${before} -> ${after}`);
+  // The tab may be throttled in CI, so only ask for a fraction of real-time ticks.
+  const minTicks = Math.floor(seconds * 30 * 0.25);
+  if (tick < minTicks) errors.push(`backend reached tick ${tick} after ${seconds}s, expected at least ${minTicks}`);
+
+  if (errors.length) {
+    failed = true;
+    console.error(`[${mode}] ` + errors.join(`\n[${mode}] `));
+  } else {
+    console.log(`[${mode}] ok: tick ${tick}, hero walked ${before?.map((v) => v.toFixed(1))} -> ${after?.map((v) => v.toFixed(1))}`);
+  }
 }
-console.log(`smoke ok: tick ${tick} after ${seconds}s, hero walked ${before} -> ${after}`);
+
+await browser.close();
+process.exit(failed ? 1 : 0);
