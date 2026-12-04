@@ -29,8 +29,21 @@ page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(`console error: ${m.text()}`); });
 
 await page.goto(pathToFileURL(page_).href + '#seed=4');
-await page.waitForTimeout(seconds * 1000);
+await page.waitForTimeout(1000);
+
+// Right-click the ground and check the hero walks: mouse -> command -> backend -> snapshot.
+const heroPos = () => page.evaluate(() => {
+  const s = window.__cw?.latest();
+  const h = s?.units.find((u) => u.id === s.players[0]?.hero);
+  return h ? [h.x, h.z] : null;
+});
+const before = await heroPos();
+await page.mouse.click(760, 520, { button: 'right' });
+await page.waitForTimeout(Math.max(1000, (seconds - 1) * 1000));
+const after = await heroPos();
 const tick = await page.evaluate(() => window.__cw?.latest()?.tick ?? -1);
+if (!before || !after) errors.push('no hero in the snapshot');
+else if (Math.hypot(after[0] - before[0], after[1] - before[1]) < 1) errors.push(`hero did not move after a right-click: ${before} -> ${after}`);
 if (shot) await page.screenshot({ path: shot });
 await browser.close();
 
@@ -42,4 +55,4 @@ if (errors.length) {
   console.error(errors.join('\n'));
   process.exit(1);
 }
-console.log(`smoke ok: tick ${tick} after ${seconds}s`);
+console.log(`smoke ok: tick ${tick} after ${seconds}s, hero walked ${before} -> ${after}`);

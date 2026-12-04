@@ -1,0 +1,63 @@
+// Turning player commands into unit orders. This is the backend's front door:
+// once multiplayer arrives, everything here is untrusted input.
+
+import { clamp } from '../../shared/math';
+import type { CommandEnvelope } from '../../shared/protocol';
+import { ATK_NONE, type Order } from '../state';
+import { findLive } from '../units';
+import type { Ctx } from '../world';
+import { clearPath } from './movement';
+
+export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
+  const { state, events } = ctx;
+  const { cmd, player } = env;
+  const reject = (reason: string): void => {
+    events.push({ t: 'rejected', player, reason });
+  };
+
+  const u = findLive(state, cmd.unit);
+  if (!u) return reject(`no unit ${cmd.unit}`);
+  if (u.owner !== player) return reject(`unit ${u.id} is not yours`);
+
+  const hw = state.map.w / 2, hh = state.map.h / 2;
+  const point = (x: number, z: number): { x: number; z: number } | null =>
+    Number.isFinite(x) && Number.isFinite(z) ? { x: clamp(x, -hw, hw), z: clamp(z, -hh, hh) } : null;
+
+  let order: Order | null = null;
+  let queue = false;
+  switch (cmd.t) {
+    case 'move':
+    case 'attackMove': {
+      const p = point(cmd.x, cmd.z);
+      if (!p) return reject('bad position');
+      order = { t: cmd.t, x: p.x, z: p.z };
+      queue = !!cmd.queue;
+      break;
+    }
+    case 'attack': {
+      const t = findLive(state, cmd.target);
+      if (!t) return reject(`no target ${cmd.target}`);
+      if (t.team === u.team) return reject('cannot attack an ally');
+      order = { t: 'attack', target: t.id, auto: false };
+      queue = !!cmd.queue;
+      break;
+    }
+    case 'hold':
+      order = { t: 'hold' };
+      break;
+    case 'stop':
+      break;
+    case 'cast':
+      return reject('abilities arrive in M3');
+  }
+
+  if (queue && u.orders.length > 0) {
+    if (order) u.orders.push(order);
+    return;
+  }
+  u.orders = order ? [order] : [];
+  clearPath(u);
+  // A fresh order for the same target keeps the swing going; anything else is
+  // handled by the unit update, which cancels a swing it is not continuing.
+  if (!order && u.atkPhase !== ATK_NONE) u.atkPhase = ATK_NONE;
+}

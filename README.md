@@ -4,14 +4,23 @@ A single-player MOBA, in progress, built on the renderer, models and sound of th
 
 The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The original tower defense is kept, still playable, in [`legacy/`](legacy/README.md).
 
-**Status: milestone M0 (tooling).** The page shows a placeholder scene while the backend ticks underneath.
+**Status: milestone M1 done.** The backend has units, pathfinding, melee and ranged combat, and orders. The page is a plain debug view of it (the real renderer comes over in M2), but the controls are real.
+
+| Input | Action |
+| --- | --- |
+| Right-click the ground | Move |
+| Right-click an enemy | Attack it |
+| `A`, then left-click | Attack-move: fight anything on the way |
+| `S` / `H` | Stop / hold position |
+| Shift + any order | Queue it after the current one |
+| `R` | Restart |
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `shared/` | Code both sides use: math, seeded random numbers, noise, and `protocol.ts`, the commands, events and snapshots that pass between them |
-| `sim/` | The backend: all game logic, as a fixed 30 Hz simulation |
+| `shared/` | Code both sides use: math, seeded random numbers, noise, unit stats (`data/`), maps and the navigation grid (`map/`), and `protocol.ts`, the commands, events and snapshots that pass between them |
+| `sim/` | The backend: all game logic, as a fixed 30 Hz simulation. `systems/` holds commands, unit behaviour, movement and physics; `nav.ts` is the pathfinder; `harness.ts` runs scripted matches headless |
 | `client/` | The frontend: rendering, input, sound and UI |
 | `tools/` | Development scripts |
 | `legacy/` | The original game and its build and recording tools |

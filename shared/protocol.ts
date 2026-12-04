@@ -50,6 +50,8 @@ export type AnimState = 'idle' | 'move' | 'attack' | 'cast' | 'stun' | 'dead';
 
 export interface UnitState {
   id: EntityId;
+  /** The player who can command it, or null for creeps and neutrals. */
+  owner: PlayerId | null;
   /** Key into the unit or hero data tables. */
   kind: string;
   team: Team;
@@ -64,6 +66,14 @@ export interface UnitState {
   animT: number;
 }
 
+export interface ProjectileState {
+  id: EntityId;
+  src: EntityId;
+  target: EntityId;
+  x: number;
+  z: number;
+}
+
 export interface PlayerState {
   id: PlayerId;
   team: Team;
@@ -75,5 +85,6 @@ export interface PlayerState {
 export interface Snapshot {
   tick: number;
   units: UnitState[];
+  projectiles: ProjectileState[];
   players: PlayerState[];
 }

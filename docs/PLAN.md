@@ -226,7 +226,18 @@ Delivered as planned, with these differences:
 - Move `media/gameplay-20s.mp4` out of git or into Git LFS (see the clean-up note below).
 - **Done when:** `npm run build` produces `dist/index.html`, CI is green, and the legacy game still opens.
 
-### M1: The boundary, with nothing on screen yet (small–medium)
+### M1: The boundary, with nothing on screen yet (small–medium) — done
+Delivered as planned, plus:
+- **Controls decided: classic right-click to move** (Dota/LoL style). Right-click the ground to move, right-click an enemy to attack, `A` + click to attack-move, `S` stop, `H` hold, Shift to queue.
+- A throwaway debug view (plain shapes) so the controls can be tried in the browser now. The smoke test right-clicks and checks the hero walks.
+- A golden replay: a pinned hash for a scripted battle, so any change to gameplay shows up in review.
+
+Rules worth knowing, now in code:
+- Attack cycle: windup → hit (or arrow launched) → backswing. Any other order during the windup cancels the blow and refunds the cooldown. The backswing can be cancelled for free (animation-cancelling, as in Dota).
+- Idle units fight back against anything within acquire range. A unit on a plain move order ignores enemies; attack-move fights what it meets, then carries on.
+- Units push each other apart. Walkers give way to fighters and to units on hold.
+- Facing 0 looks along +z, and forward is `(sin f, cos f)`.
+
 - `shared/protocol.ts`, `sim/index.ts` with state, tick, entity storage and the random number generator.
 - A flat test map: a walkability grid, no visuals.
 - Units can move (A* on the grid) and fight (melee and ranged auto-attack, wind-up and recovery, projectiles).

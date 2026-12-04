@@ -4,11 +4,16 @@
 
 import type { Command, PlayerId, SimEvent, Snapshot } from '../shared/protocol';
 import { TICK } from '../shared/protocol';
-import { createSim, type Sim } from '../sim';
+import type { MapSpec } from '../shared/map/spec';
+import { createSim, type Sim, type SimConfig } from '../sim';
 
 export type TickListener = (snap: Snapshot, events: SimEvent[]) => void;
 
 export interface Bridge {
+  /** The match's map. Static for the whole match (a server sends it once on join). */
+  readonly map: MapSpec;
+  /** The latest snapshot, available from the start. */
+  readonly snapshot: Snapshot;
   /** Queue a command; it is applied on the next backend tick. */
   send(cmd: Command): void;
   /** Subscribe to every backend tick. Returns an unsubscribe function. */
@@ -28,9 +33,13 @@ export class LocalBridge implements Bridge {
   private readonly listeners = new Set<TickListener>();
   private pending: Command[] = [];
   private acc = 0;
+  readonly map: MapSpec;
+  snapshot: Snapshot;
 
-  constructor(seed: number, private readonly player: PlayerId = 0) {
-    this.sim = createSim({ seed });
+  constructor(config: SimConfig, private readonly player: PlayerId = 0) {
+    this.sim = createSim(config);
+    this.map = this.sim.map;
+    this.snapshot = this.sim.snapshot();
   }
 
   send(cmd: Command): void {
@@ -49,6 +58,7 @@ export class LocalBridge implements Bridge {
       const cmds = this.pending.map((cmd) => ({ player: this.player, cmd }));
       this.pending = [];
       const { snap, events } = this.sim.step(cmds);
+      this.snapshot = snap;
       for (const fn of this.listeners) fn(snap, events);
       this.acc -= TICK;
       n++;
