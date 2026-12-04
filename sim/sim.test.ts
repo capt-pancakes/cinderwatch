@@ -21,7 +21,7 @@ const battle: SimConfig = {
 const battleScript: ScriptedCommand[] = [
   { tick: 0, cmd: { t: 'attackMove', unit: 1, x: 10, z: 16 } },
   { tick: 90, cmd: { t: 'move', unit: 1, x: 0, z: -16 } },
-  { tick: 150, cmd: { t: 'attackMove', unit: 1, x: 12, z: 0 } },
+  { tick: 150, cmd: { t: 'attackMove', unit: 1, x: 3, z: 16 } }, // ...then joins the fight
 ];
 
 describe('sim basics', () => {
@@ -71,6 +71,7 @@ describe('golden replay', () => {
   // If you didn't mean to change gameplay, something has gone wrong.
   it('the battle plays out exactly as recorded', () => {
     const r = runSim(battle, battleScript, 900);
-    expect(r.hash).toBe('feb6aa89');
+    expect(r.events.some((e) => e.t === 'hit' && e.src === 1)).toBe(true); // the hero really fights
+    expect(r.hash).toBe('391989cd');
   });
 });

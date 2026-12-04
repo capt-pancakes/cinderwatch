@@ -21,15 +21,22 @@ export interface State {
   units: Unit[];
   projectiles: Projectile[];
   players: PlayerState[];
+  winner: Team | null;
 }
 
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 export type Order =
   | { t: 'move'; x: number; z: number }
   | { t: 'attackMove'; x: number; z: number }
-  /** `auto`: picked by the unit itself (idle or attack-move), so it gives up if the target runs off. */
-  | { t: 'attack'; target: EntityId; auto: boolean }
+  /**
+   * `auto`: picked by the unit itself (idle, attack-move, lane), so it gives
+   * up if the target runs off. `until`: a tick after which it gives up anyway
+   * (creeps and towers drawn onto a hero only stay angry for a while).
+   */
+  | { t: 'attack'; target: EntityId; auto: boolean; until?: number }
+  /** Creeps walking their lane: `i` is the waypoint they head for, `dir` +1 toward team 1's base, -1 back. */
+  | { t: 'lane'; lane: number; dir: 1 | -1; i: number; off: number }
   | { t: 'hold' };
 
 /** 0 = not attacking, 1 = winding up, 2 = recovering. */
@@ -41,6 +48,8 @@ export interface Unit {
   kind: string;
   team: Team;
   owner: PlayerId | null;
+  /** Structures only: 1 outer tower, 2 inner tower, 3 core. 0 for everything else. */
+  tier: number;
   x: number;
   z: number;
   facing: number;
@@ -83,4 +92,6 @@ export interface Projectile {
   speed: number;
   damage: number;
   kind: DamageKind;
+  /** Who gets the gold if it lands the killing blow, even if the shooter has died since. */
+  owner: PlayerId | null;
 }

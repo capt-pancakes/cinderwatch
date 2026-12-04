@@ -38,6 +38,7 @@ export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
       const t = findLive(state, cmd.target);
       if (!t) return reject(`no target ${cmd.target}`);
       if (t.team === u.team) return reject('cannot attack an ally');
+      if (ctx.invulnerable.has(t.id)) return reject('target is invulnerable');
       order = { t: 'attack', target: t.id, auto: false };
       queue = !!cmd.queue;
       break;

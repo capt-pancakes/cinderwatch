@@ -24,7 +24,7 @@ describe('melee', () => {
   it('lands the first blow when the windup ends, reduced by armor', () => {
     const r = runSim(cfg({ kind: 'footman', team: 0, x: -0.5, z: -15, facing: Math.PI / 2 }, { kind: 'footman', team: 1, x: 0.5, z: -15, facing: -Math.PI / 2 }), [], 60);
     const first = of(r.events, 'hit')[0]!;
-    const windupTicks = Math.round(unitDef('footman').attack.windup / TICK);
+    const windupTicks = Math.round(unitDef('footman').attack!.windup / TICK);
     expect(first.tick).toBe(windupTicks - 1); // the swing starts on tick 0
     expect(first.amount).toBeCloseTo(14 * (1 - 0.12 / 1.12));
   });

@@ -3,6 +3,7 @@
 // Obstacles are inflated by NAV_CLEARANCE when the grid is built, so a unit
 // whose centre stays on open cells keeps roughly that much distance from walls.
 
+import { structureRadius } from '../data/units';
 import { pointInRect, type MapSpec } from './spec';
 
 export const NAV_CLEARANCE = 0.45;
@@ -30,7 +31,20 @@ export function buildNavGrid(spec: MapSpec, clearance = NAV_CLEARANCE): NavGrid 
       g.blocked[r * cols + c] = b ? 1 : 0;
     }
   }
+  // Circles are stamped onto just the cells they cover: maps have hundreds of trees.
+  for (const k of spec.blockers) stampCircle(g, k.x, k.z, k.r + clearance);
+  for (const s of spec.structures) stampCircle(g, s.x, s.z, structureRadius(s.kind) + clearance);
   return g;
+}
+
+function stampCircle(g: NavGrid, x: number, z: number, r: number): void {
+  const c0 = Math.max(0, colOf(g, x - r)), c1 = Math.min(g.cols - 1, colOf(g, x + r));
+  const r0 = Math.max(0, rowOf(g, z - r)), r1 = Math.min(g.rows - 1, rowOf(g, z + r));
+  for (let row = r0; row <= r1; row++) {
+    for (let c = c0; c <= c1; c++) {
+      if ((cellX(g, c) - x) ** 2 + (cellZ(g, row) - z) ** 2 <= r * r) g.blocked[row * g.cols + c] = 1;
+    }
+  }
 }
 
 export const colOf = (g: NavGrid, x: number): number => Math.floor((x - g.ox) / g.cell);

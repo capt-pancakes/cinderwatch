@@ -13,7 +13,9 @@ import { STATE_VERSION, type State } from './state';
 import { applyCommand } from './systems/commands';
 import { separate, updateProjectiles } from './systems/physics';
 import { updateUnits } from './systems/units';
-import { removeDead, spawnUnit, type UnitSpawn } from './units';
+import { buildIndex } from './spatial';
+import { computeInvulnerable, regen, removeDead, spawnUnit, type UnitSpawn } from './units';
+import { respawnHeroes, spawnHero, spawnWaves } from './waves';
 import { buildWorld, type Ctx, type World } from './world';
 
 export type { State } from './state';
@@ -22,8 +24,12 @@ export type { UnitSpawn } from './units';
 export interface SimConfig {
   seed: number;
   map: MapSpec;
-  players?: { id: PlayerId; team: Team }[];
-  /** Units on the field at tick 0. A unit owned by a player whose kind is a hero becomes that player's hero. */
+  /** `hero`: the kind of hero the player plays. It appears at the team's spawn at tick 0. */
+  players?: { id: PlayerId; team: Team; hero?: string }[];
+  /**
+   * Extra units on the field at tick 0, after the map's structures and the
+   * players' heroes. A hero owned by a player becomes that player's hero.
+   */
   units?: UnitSpawn[];
 }
 
@@ -52,28 +58,40 @@ export function createSim(config: SimConfig): Sim {
     map: config.map,
     units: [],
     projectiles: [],
-    players: (config.players ?? [{ id: 0, team: 0 }]).map((p) => ({ id: p.id, team: p.team, hero: null, gold: 0 })),
+    players: (config.players ?? [{ id: 0, team: 0 }]).map((p) => ({
+      id: p.id, team: p.team, heroKind: p.hero ?? null, hero: null, respawnAt: null, gold: 0, lastHits: 0,
+    })),
+    winner: null,
   };
-  const sink: SimEvent[] = []; // spawn events before tick 1 aren't reported: the first snapshot shows the units
-  for (const s of config.units ?? []) spawnUnit(state, s, sink);
-  return wrap(state);
+  // Spawn events before tick 1 aren't reported: the first snapshot shows the units.
+  const world = buildWorld(state.map);
+  const ctx = makeCtx(state, world);
+  for (const s of state.map.structures) spawnUnit(state, { kind: s.kind, team: s.team, x: s.x, z: s.z, tier: s.tier }, ctx.events);
+  for (const p of state.players) spawnHero(ctx, p.id);
+  for (const s of config.units ?? []) spawnUnit(state, s, ctx.events);
+  return wrap(state, world);
+}
+
+function makeCtx(state: State, world: World): Ctx {
+  return { state, world, events: [], dt: TICK, moved: new Set(), index: buildIndex(state.units), invulnerable: computeInvulnerable(state) };
 }
 
 export function restoreSim(json: string): Sim {
   const state = JSON.parse(json) as State;
   if (state.version !== STATE_VERSION) throw new Error(`Saved state is version ${state.version}, expected ${STATE_VERSION}`);
-  return wrap(state);
+  return wrap(state, buildWorld(state.map));
 }
 
-function wrap(state: State): Sim {
-  const world: World = buildWorld(state.map);
+function wrap(state: State, world: World): Sim {
 
+  let invulnerable = computeInvulnerable(state);
   const snapshot = (): Snapshot => ({
     tick: state.tick,
+    winner: state.winner,
     // Fresh objects, so the frontend can never reach into backend state.
     units: state.units.map((u) => ({
       id: u.id, kind: u.kind, team: u.team, owner: u.owner, x: u.x, z: u.z, facing: u.facing,
-      hp: u.hp, hpMax: unitDef(u.kind).hp, anim: u.anim, animT: u.animT,
+      hp: u.hp, hpMax: unitDef(u.kind).hp, anim: u.anim, animT: u.animT, invulnerable: invulnerable.has(u.id),
     })),
     projectiles: state.projectiles.map((p) => ({ id: p.id, src: p.src, target: p.target, x: p.x, z: p.z })),
     players: state.players.map((p) => ({ ...p })),
@@ -83,13 +101,20 @@ function wrap(state: State): Sim {
     state,
     map: state.map,
     step(commands = []) {
-      const ctx: Ctx = { state, world, events: [], dt: TICK, moved: new Set() };
-      for (const env of commands) applyCommand(ctx, env);
-      updateUnits(ctx);
-      updateProjectiles(ctx);
-      separate(ctx);
-      removeDead(state);
-      state.tick++;
+      const ctx = makeCtx(state, world);
+      // Once a core has fallen the match is over: time stops for everyone.
+      if (state.winner === null) {
+        for (const env of commands) applyCommand(ctx, env);
+        spawnWaves(ctx);
+        respawnHeroes(ctx);
+        updateUnits(ctx);
+        updateProjectiles(ctx);
+        separate(ctx);
+        regen(ctx);
+        removeDead(state);
+        invulnerable = computeInvulnerable(state);
+        state.tick++;
+      }
       return { snap: snapshot(), events: ctx.events };
     },
     snapshot,

@@ -64,6 +64,8 @@ export interface UnitState {
   anim: AnimState;
   /** Seconds since `anim` last changed. */
   animT: number;
+  /** Structures protected by a living structure in front of them. */
+  invulnerable: boolean;
 }
 
 export interface ProjectileState {
@@ -77,8 +79,14 @@ export interface ProjectileState {
 export interface PlayerState {
   id: PlayerId;
   team: Team;
+  /** The hero this player plays, and its unit while alive. */
+  heroKind: string | null;
   hero: EntityId | null;
+  /** Tick at which a dead hero comes back, or null. */
+  respawnAt: number | null;
   gold: number;
+  /** Creeps (and other units) this player's hero landed the killing blow on. */
+  lastHits: number;
 }
 
 /** What the frontend sees after each tick. */
@@ -87,4 +95,6 @@ export interface Snapshot {
   units: UnitState[];
   projectiles: ProjectileState[];
   players: PlayerState[];
+  /** Set once a core falls. The match is over and the backend stops. */
+  winner: Team | null;
 }
