@@ -1,0 +1,6 @@
+{
+  // For editors. `npm run typecheck` runs the three stricter configs instead.
+  "extends": "./tsconfig.client.json",
+  "compilerOptions": { "types": ["vite/client", "node"] },
+  "include": ["client", "shared", "sim", "vite.config.ts"]
+}

@@ -1,5 +1,7 @@
 .DS_Store
-tools/shots/
+legacy/tools/shots/
 *.video.mp4
 *.wav
 clips/
+node_modules/
+dist/

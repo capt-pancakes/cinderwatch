@@ -1,0 +1,8 @@
+{
+  // shared/ and sim/: the backend. No DOM and no Node types, so any use of
+  // window, document, performance, requestAnimationFrame or three.js fails to compile.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2022"], "types": [] },
+  "include": ["shared", "sim"],
+  "exclude": ["**/*.test.ts"]
+}

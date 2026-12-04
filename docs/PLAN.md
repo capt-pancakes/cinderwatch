@@ -212,7 +212,13 @@ The current board is a 36 × 36 slab built around a single road. A MOBA map need
 
 Each one ends with something playable or checkable and a clear "done" test.
 
-### M0: Tooling (small)
+### M0: Tooling (small) — done
+Delivered as planned, with these differences:
+- `sim/` and `shared/` are type-checked with no DOM types (`tsconfig.core.json`), so browser globals fail to compile there as well as failing lint.
+- three.js is now r187 from npm. The legacy code was written against r170, so expect small API differences when porting in M2.
+- The video was **not** moved out of git yet. It needs a decision on where it should live (Git LFS, a release asset, or dropped). Until then, avoid re-recording it.
+- GitHub Pages deployment is not set up. CI builds `dist/index.html` and keeps it as a downloadable artifact.
+
 - Add Vite, TypeScript (strict), ESLint and vitest. Set up a single-file build.
 - Move `src/` and `index.html` to `legacy/`, unchanged, so the old game stays playable for reference.
 - ESLint rule: no `three`, DOM or `Math.random` in `sim/` or `shared/`.
