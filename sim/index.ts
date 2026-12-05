@@ -21,7 +21,7 @@ import { botCommands, newBot } from './bots';
 import { updateBuffs } from './buffs';
 import { maxHp, maxMana } from './stats';
 import { computeInvulnerable, expireSummons, regen, removeDead, spawnUnit, type UnitSpawn } from './units';
-import { respawnHeroes, spawnHero, spawnWaves } from './waves';
+import { respawnHeroes, spawnCamps, spawnHero, spawnWaves } from './waves';
 import { buildWorld, type Ctx, type World } from './world';
 
 export type { State } from './state';
@@ -74,13 +74,13 @@ export function createSim(config: SimConfig): Sim {
       bot: p.bot ?? null,
     })),
     effects: [],
-    bots: (config.players ?? []).filter((p) => p.bot).map((p) => newBot(config.seed, p.id, p.bot!)),
+    bots: (config.players ?? []).filter((p) => p.bot).map((p) => newBot(config.seed, p.id, p.bot!, Math.floor(config.map.lanes.length / 2))),
     winner: null,
   };
   // Spawn events before tick 1 aren't reported: the first snapshot shows the units.
   const world = buildWorld(state.map);
   const ctx = makeCtx(state, world);
-  for (const s of state.map.structures) spawnUnit(state, { kind: s.kind, team: s.team, x: s.x, z: s.z, tier: s.tier }, ctx.events);
+  for (const s of state.map.structures) spawnUnit(state, { kind: s.kind, team: s.team, x: s.x, z: s.z, tier: s.tier, lane: s.lane ?? -1 }, ctx.events);
   for (const p of state.players) spawnHero(ctx, p.id);
   for (const s of config.units ?? []) spawnUnit(state, s, ctx.events);
   return wrap(state, world);
@@ -134,6 +134,7 @@ function wrap(state: State, world: World): Sim {
         for (const env of botCommands(ctx)) applyCommand(ctx, env);
         for (const env of commands) applyCommand(ctx, env);
         spawnWaves(ctx);
+        spawnCamps(ctx);
         respawnHeroes(ctx);
         auras(ctx);
         updateUnits(ctx);

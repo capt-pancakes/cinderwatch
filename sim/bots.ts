@@ -36,8 +36,9 @@ const SIGHT = 14;
 /** Keep this much further than a tower's reach when backing off from it. */
 const TOWER_PAD = 1.5;
 
-export function newBot(seed: number, player: PlayerId, level: BotLevel): BotState {
-  return { player, level, rng: rngCreate((seed * 31 + player * 7919 + 17) >>> 0), next: 1 + player, lane: 0, retreating: false };
+/** A bot for `player`, playing `lane` (mid, by default: the middle lane of however many the map has). */
+export function newBot(seed: number, player: PlayerId, level: BotLevel, lane: number): BotState {
+  return { player, level, rng: rngCreate((seed * 31 + player * 7919 + 17) >>> 0), next: 1 + player, lane, retreating: false };
 }
 
 /** The commands every bot whose turn it is to think gives this tick. */
@@ -88,9 +89,12 @@ function look(ctx: Ctx, b: BotState, t: BotTuning, p: PlayerState, me: Unit): Vi
     const cat = unitDef(u.kind).category;
     if (cat === 'structure') {
       if (u.team !== me.team) v.foeStructures.push(u);
-      else if (u.kind === 'tower') v.allyTowers.push(u);
+      // Our towers in our lane: where to fall back to.
+      else if (u.kind === 'tower' && (u.lane === b.lane || u.lane < 0)) v.allyTowers.push(u);
       continue;
     }
+    // Bots leave the jungle alone for now.
+    if (cat === 'neutral') continue;
     if (Math.hypot(u.x - me.x, u.z - me.z) > SIGHT) continue;
     if (cat === 'hero') {
       if (u.team !== me.team) v.foeHeroes.push(u);
@@ -127,7 +131,7 @@ function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] 
 
   // 2. A fight worth taking.
   const foe = fightTarget(v);
-  if (foe) return act(spell(v, 'fight', foe) ?? { t: 'attack', unit: me.id, target: foe.id });
+  if (foe) return act(spell(v, 'fight', foe) ?? kite(v, foe) ?? { t: 'attack', unit: me.id, target: foe.id });
 
   // 3. Out of reach of a tower that would shoot us, unless we can bring it down first.
   const tower = threateningTower(v);
@@ -241,16 +245,38 @@ function attackDps(a: Unit, b: Unit): number {
   return atk ? (attackDamage(a, b) * armorMultiplier(armor(b))) / atk.interval : 0;
 }
 
-/** A hero's damage per second over the next few seconds: blows plus the spells it has ready. */
-function heroDps(ctx: Ctx, a: Unit, b: Unit): number {
-  let spells = 0;
+/** The spells a hero has ready (learned, off cooldown, affordable), with their level. */
+function readySpells(ctx: Ctx, a: Unit): { def: AbilityDef; level: number }[] {
   const p = ctx.state.players.find((pl) => pl.hero === a.id);
+  const out: { def: AbilityDef; level: number }[] = [];
   for (const ab of p?.abilities ?? []) {
     if (ab.level === 0 || ab.cd > 0) continue;
-    const def = abilityDef(ab.key), d = def.values['damage'];
-    if (d && def.targeting !== 'passive' && a.mana >= atLevel(def.mana, ab.level)) spells += atLevel(d, ab.level);
+    const def = abilityDef(ab.key);
+    if (def.targeting !== 'passive' && a.mana >= atLevel(def.mana, ab.level)) out.push({ def, level: ab.level });
   }
-  return attackDps(a, b) + spells / 4;
+  return out;
+}
+
+/**
+ * A hero's damage per second over the next few seconds: blows plus the spells
+ * it has ready. A stun counts as the free blows it buys.
+ */
+function heroDps(ctx: Ctx, a: Unit, b: Unit): number {
+  let spells = 0, stun = 0;
+  for (const { def, level } of readySpells(ctx, a)) {
+    const d = def.values['damage'], st = def.values['stun'];
+    if (d) spells += atLevel(d, level);
+    if (st) stun += atLevel(st, level);
+  }
+  const blows = attackDps(a, b);
+  return blows + (spells + stun * blows) / 4;
+}
+
+/** Health a hero can add with a ready shield. */
+function readyShield(ctx: Ctx, a: Unit): number {
+  let s = 0;
+  for (const { def, level } of readySpells(ctx, a)) if (def.values['shield']) s += atLevel(def.values['shield'], level);
+  return s;
 }
 
 /**
@@ -265,7 +291,7 @@ function timeToKill(v: View, u: Unit, heroes: Unit[], creeps: Unit[], towers: Un
   // Healing at its own base works against us.
   const home = v.ctx.state.map.spawns[u.team];
   if (home && dist(home, u) <= RULES.fountainRadius) dps -= maxHp(u) * RULES.fountainHeal;
-  const shield = u.buffs.find((b) => b.key === 'shield')?.value ?? 0;
+  const shield = (u.buffs.find((b) => b.key === 'shield')?.value ?? 0) + (unitDef(u.kind).category === 'hero' ? readyShield(v.ctx, u) : 0);
   return dps > 0 ? (u.hp + shield) / dps : Infinity;
 }
 
@@ -303,6 +329,21 @@ function misjudgement(v: View): number {
   h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
   h = (h ^ (h >>> 13)) >>> 0;
   return (h / 4294967296 * 2 - 1) * v.t.misjudge;
+}
+
+/**
+ * Ranged against melee: between shots, step back out of reach rather than
+ * stand and trade. Not mid-swing, and not when the next shot is nearly ready.
+ */
+function kite(v: View, foe: Unit): Command | null {
+  const { me } = v;
+  if (!v.t.harass || range(me) < 2 || range(foe) > 2 || me.atkPhase !== 0 || me.cd < 0.35) return null;
+  const d = dist(foe, me);
+  if (d > range(foe) + 2.5) return null;
+  const k = 2.5 / (d || 1);
+  const x = me.x + (me.x - foe.x) * k, z = me.z + (me.z - foe.z) * k;
+  if (towerCovering(v, x, z, 0)) return null;
+  return { t: 'move', unit: me.id, x, z };
 }
 
 function harassTarget(v: View): Unit | undefined {
@@ -480,10 +521,12 @@ function besides(v: View, c: Unit): Command | null {
 function canFinish(v: View, tower: Unit): boolean {
   const { me } = v;
   if (v.ctx.invulnerable.has(tower.id) || v.foeHeroes.some((h) => dist(h, me) < 10)) return false;
+  if (hpFrac(me) < 0.5) return false;
   const kill = (tower.hp + 1) / Math.max(1e-6, attackDps(me, tower)) + edgeDist(me, tower) / moveSpeed(me);
   let dps = attackDps(tower, me);
   for (const c of v.foeCreeps) if (dist(c, tower) < 8) dps += attackDps(c, me) * 0.5;
-  return kill < (me.hp / dps) * 0.5;
+  // With every enemy hero dead there's no one to punish a dive: cut it closer.
+  return kill < (me.hp / dps) * (v.open ? 0.85 : 0.5);
 }
 
 /**

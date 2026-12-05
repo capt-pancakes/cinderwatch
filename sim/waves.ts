@@ -2,7 +2,7 @@
 
 import { RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
-import { TICK_RATE, type Team } from '../shared/protocol';
+import { NEUTRAL, TICK_RATE, type Team } from '../shared/protocol';
 import { rngRange } from '../shared/rng';
 import { spawnUnit } from './units';
 import type { Ctx } from './world';
@@ -20,7 +20,8 @@ export function spawnWaves(ctx: Ctx): void {
   const grown = 1 + RULES.waveGrowth * Math.floor(state.tick / TICK_RATE / RULES.waveGrowthEvery);
   state.map.lanes.forEach((lane, li) => {
     for (const team of [0, 1] as Team[]) {
-      const mega = !state.units.some((u) => !u.dead && u.kind === 'tower' && u.team !== team);
+      // Mega waves down a lane where the enemy has no towers left (towers without a lane count for every lane).
+      const mega = !state.units.some((u) => !u.dead && u.kind === 'tower' && u.team !== team && (u.lane === li || u.lane < 0));
       const kinds: readonly string[] = mega ? ['footman', ...RULES.wave] : RULES.wave;
       const power = grown * (mega ? RULES.megaPower : 1);
       const pts = lane.pts, n = pts.length / 2;
@@ -51,6 +52,26 @@ export function spawnWaves(ctx: Ctx): void {
         }, ctx.events);
       });
     }
+  });
+}
+
+const CAMPS_FIRST = Math.round(RULES.firstCamps * TICK_RATE);
+const CAMPS_EVERY = Math.round(RULES.campRespawn * TICK_RATE);
+
+/** Fill empty jungle camps, at the first-camps time and every respawn interval after. Not while someone stands in one. */
+export function spawnCamps(ctx: Ctx): void {
+  const { state } = ctx, camps = state.map.camps;
+  if (!camps?.length || state.tick < CAMPS_FIRST || (state.tick - CAMPS_FIRST) % CAMPS_EVERY !== 0) return;
+  camps.forEach((c, i) => {
+    if (state.units.some((u) => !u.dead && u.camp === i)) return;
+    if (state.units.some((u) => !u.dead && u.team !== NEUTRAL && unitDef(u.kind).category !== 'structure' && Math.hypot(u.x - c.x, u.z - c.z) < RULES.campBlock)) return;
+    const kinds = RULES.camps[c.size];
+    kinds.forEach((kind, k) => {
+      // The first (the biggest, in a large camp) in the middle, the rest around it.
+      const a = (k / Math.max(1, kinds.length - (k ? 1 : 0))) * Math.PI * 2 + i, r = k === 0 && kinds.length > 2 ? 0 : 1.1;
+      const x = c.x + Math.sin(a) * r, z = c.z + Math.cos(a) * r;
+      spawnUnit(state, { kind, team: NEUTRAL, x, z, camp: i, facing: rngRange(state.rng, -Math.PI, Math.PI), orders: [{ t: 'camp', camp: i, x, z }] }, ctx.events);
+    });
   });
 }
 

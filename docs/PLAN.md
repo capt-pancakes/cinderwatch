@@ -255,7 +255,7 @@ Delivered as planned, with these differences:
 - **Camera:** follows the hero; edge-pan or middle-drag to look around, Space to snap back, wheel to zoom. The moon's shadow map moves with the view, since the map is larger than the old board.
 - **HUD:** the status line, plus health bars on a 2D overlay (`#hud`). The full HUD came with abilities in M3.
 - **Debug flags:** `#cam=x,z,zoom` pins the camera, `#ff=seconds` fast-forwards before the first frame (local backend only), `#biome=N` picks the look.
-- **Map size:** 80 × 80 rather than 96. It plays well at this size with one lane; revisit with three lanes in M4.
+- **Map size:** 80 × 80 rather than 96. It plays well at this size with one lane. The three-lane map in M4 is 96 × 96.
 
 - Frontend renderer, post-processing, camera, rigs, effects and audio ported into `client/`. They read snapshots and smooth between ticks.
 - `MapDef` with one lane and two bases. Terrain, props and flora built from it, in one biome (Ashen Pass).
@@ -296,14 +296,23 @@ Part 1, bots on the one-lane map, is done:
 - **Difficulty** (`shared/data/bots.ts`): easy, normal and hard differ in reaction time, last-hit success, retreat threshold, how badly they misjudge fights, how often they use abilities, harassment, and leading targets with delayed spells. In simulated games, hard beats easy.
 - **Match rules added so games end:**
   - Creeps deal half damage to structures, so taking a tower takes a hero.
-  - Waves grow 10% stronger every 5 minutes.
-  - A side with no towers left faces mega waves (×1.5, plus a footman).
-
-  Simulated bot-vs-bot games end in about 13–35 minutes.
+  - Waves grow 15% stronger every 4 minutes.
+  - A lane where a side has no towers left sends that side mega waves (×1.5, plus a footman).
+  - Heroes respawn after 6 s plus 3 s per level.
 - **Frontend:** the hero picker also picks the opponent (easy, normal or hard bot, or nobody), and the status line shows kills, deaths and the opponent's level. Flags: `#bot=easy|normal|hard|none`, `#foe=<hero>`.
-- **Known imbalance:** the Stormcaller clears and pushes far better than the Warden. A Warden can win the kills and still lose the lane. Hero balance, items or a gold sink belong in M5.
 
-Still to do in M4: three lanes, river and jungle camps; fog of war and a minimap; scaling up to 3v3.
+Part 2, the full map, is done:
+- **Three lanes** (`shared/map/moba.ts`, 96 × 96): top and bottom run along the map's edges, mid along the diagonal. Each lane has two towers per side. A tower is protected while the tower in front of it *in the same lane* stands. A core is protected until one of its lanes has no towers left. Waves walk all three lanes, and mega waves are per lane. The map is point-symmetric, so neither side has an edge.
+- **The river** runs along the other diagonal, crossing each lane at a ford. It is cosmetic: a carved bed with flowing water. Units walk through it.
+- **Jungle camps:** three per side (small: two wolves; medium: three spiders; large: a golem and two spiders), in forest clearings with a trail to the nearest lane. They fill at 0:30 and refill a minute after they're cleared, unless someone is standing in them.
+  - Neutrals never start a fight. Hit one and the whole camp turns on the attacker.
+  - They give up beyond 9 units from their camp, then walk home healing.
+  - Only attack-moving draws your units into them. Walking or lane-pushing past a camp leaves it alone.
+- **Bots** play mid and leave the camps alone. They push harder while every enemy hero is dead.
+- **Frontend:** the board draws all three roads and the river with flowing water. Neutrals are drawn with the bestiary rigs: wolves and spiders lunge when they bite, the golem swings. They have their own health-bar colour, and each occupied camp has a soft light, so camps can be found at night. `#map=lane` plays the old one-lane map.
+- **Known imbalance:** in bot-vs-bot games on the full map, the Warden beats the Stormcaller. In simulated games, 1v1 bots of the same hero often stall past 40 minutes, because the side lanes stay pushed. A human player pushes more. Gameplay testing will decide the tuning. Hero balance, items or a gold sink belong in M5.
+
+Still to do in M4: fog of war and a minimap; scaling up to 3v3.
 
 - Bot heroes:
   - laning (last hits, keeping range, respecting towers)

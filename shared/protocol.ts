@@ -8,7 +8,12 @@ import type { BotLevel } from './data/bots';
 
 export type EntityId = number;
 export type PlayerId = number;
+/** The two sides. */
 export type Team = 0 | 1;
+/** Jungle monsters: enemies of both sides, and nobody's to command. */
+export const NEUTRAL = 2;
+/** A unit's side: one of the teams, or neutral. */
+export type UnitTeam = Team | typeof NEUTRAL;
 
 /** Backend ticks per second. The backend never sees real time, only ticks. */
 export const TICK_RATE = 30;
@@ -66,7 +71,7 @@ export interface UnitState {
   owner: PlayerId | null;
   /** Key into the unit or hero data tables. */
   kind: string;
-  team: Team;
+  team: UnitTeam;
   x: number;
   z: number;
   facing: number;

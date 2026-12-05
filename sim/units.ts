@@ -2,8 +2,8 @@
 
 import { levelForXp, RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
-import type { DamageKind, EntityId, PlayerId, PlayerState, SimEvent, Team } from '../shared/protocol';
-import { TICK_RATE } from '../shared/protocol';
+import type { DamageKind, EntityId, PlayerId, PlayerState, SimEvent, Team, UnitTeam } from '../shared/protocol';
+import { NEUTRAL, TICK_RATE } from '../shared/protocol';
 import { forNear } from './spatial';
 import { ATK_NONE, type Order, type State, type Unit } from './state';
 import { armor, hpRegen, maxHp, maxMana } from './stats';
@@ -11,12 +11,14 @@ import type { Ctx } from './world';
 
 export interface UnitSpawn {
   kind: string;
-  team: Team;
+  team: UnitTeam;
   x: number;
   z: number;
   owner?: PlayerId | null;
   facing?: number;
   tier?: number;
+  lane?: number;
+  camp?: number;
   orders?: Order[];
   /** Creeps: health and damage multiplier. Default 1. */
   power?: number;
@@ -31,6 +33,8 @@ export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit 
     team: s.team,
     owner: s.owner ?? null,
     tier: s.tier ?? 0,
+    lane: s.lane ?? -1,
+    camp: s.camp ?? -1,
     x: s.x,
     z: s.z,
     facing: s.facing ?? 0,
@@ -91,12 +95,26 @@ export function edgeDist(a: Unit, b: Unit): number {
   return Math.hypot(a.x - b.x, a.z - b.z) - unitDef(a.kind).radius - unitDef(b.kind).radius;
 }
 
-/** Structures whose team still has a live structure of the tier below. */
+/**
+ * Structures that can't be harmed yet: a tower while its team's tower of the
+ * tier below in its lane stands; a core while every lane still has one of its
+ * team's towers standing. (Towers without a lane go by tier alone.)
+ */
 export function computeInvulnerable(state: State): Set<EntityId> {
   const standing = new Set<string>();
-  for (const u of state.units) if (!u.dead && u.tier > 0) standing.add(`${u.team}:${u.tier}`);
+  for (const u of state.units) if (!u.dead && u.tier > 0) standing.add(`${u.team}:${u.lane}:${u.tier}`);
+  const lanes = state.map.lanes.length;
   const out = new Set<EntityId>();
-  for (const u of state.units) if (u.tier > 1 && standing.has(`${u.team}:${u.tier - 1}`)) out.add(u.id);
+  for (const u of state.units) {
+    if (u.dead || u.tier <= 1) continue;
+    if (u.kind === 'core' && lanes > 1) {
+      let open = false;
+      for (let l = 0; l < lanes && !open; l++) open = ![1, 2].some((t) => standing.has(`${u.team}:${l}:${t}`));
+      if (!open) out.add(u.id);
+    } else if (standing.has(`${u.team}:${u.lane}:${u.tier - 1}`)) {
+      out.add(u.id);
+    }
+  }
   return out;
 }
 
@@ -126,6 +144,7 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
   }
   dst.hp -= amount;
   ctx.events.push({ t: 'hit', src: src.id, dst: dst.id, amount, kind, ...(over ? { over } : {}), ...(absorbed ? { absorbed } : {}) });
+  if (dst.camp >= 0) provoke(ctx, dst.camp, src.id);
   if (dst.hp > 0) return;
 
   dst.hp = 0;
@@ -152,6 +171,17 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
     const winner = (1 - dst.team) as Team;
     ctx.state.winner = winner;
     ctx.events.push({ t: 'victory', team: winner });
+  }
+}
+
+/** Something hit a neutral: its whole camp turns on whoever did it (if they aren't fighting someone already). */
+function provoke(ctx: Ctx, camp: number, attacker: EntityId): void {
+  const a = findLive(ctx.state, attacker);
+  if (!a || a.team === NEUTRAL) return;
+  for (const u of ctx.state.units) {
+    if (u.dead || u.camp !== camp) continue;
+    if (u.orders[0]?.t === 'attack') continue;
+    u.orders.unshift({ t: 'attack', target: a.id, auto: false });
   }
 }
 
@@ -191,13 +221,14 @@ export function addXp(ctx: Ctx, p: PlayerState, amount: number): void {
  * Heroes take the closest. Creeps and towers prefer anything over a hero.
  * Ties go to the lower id. Invulnerable structures are never chosen.
  */
-export function acquireTarget(ctx: Ctx, u: Unit, range: number): Unit | undefined {
+export function acquireTarget(ctx: Ctx, u: Unit, range: number, neutrals: boolean): Unit | undefined {
   const picky = unitDef(u.kind).category !== 'hero';
   const r = unitDef(u.kind).radius;
   let best: Unit | undefined, bestScore = Infinity;
   // The index is from the start of the tick; pad the search for units that have moved since.
   forNear(ctx.index, u.x, u.z, range + r + 3, (o) => {
     if (o.dead || o.team === u.team || ctx.invulnerable.has(o.id)) return;
+    if (!neutrals && o.team === NEUTRAL) return;
     const d = edgeDist(u, o);
     if (d > range) return;
     const score = d + (picky && unitDef(o.kind).category === 'hero' ? RULES.heroAvoidance : 0);

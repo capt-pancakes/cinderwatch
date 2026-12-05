@@ -18,7 +18,8 @@ export interface AttackDef {
   projectileSpeed?: number;
 }
 
-export type UnitCategory = 'hero' | 'creep' | 'structure';
+/** Neutrals are the jungle's monsters: they keep to their camp until something hits them. */
+export type UnitCategory = 'hero' | 'creep' | 'structure' | 'neutral';
 
 /** What a hero gains per level after the first, and what it can do. */
 export interface HeroDef {
@@ -58,7 +59,7 @@ export const UNITS = {
   warden: {
     name: 'Warden', category: 'hero',
     hp: 620, regen: 1.5, armor: 3, speed: 3.2, turnRate: 12, radius: 0.4, acquireRange: 5, bounty: 200, xp: 100,
-    attack: { damage: 52, kind: 'physical', range: 0.7, windup: 0.3, backswing: 0.35, interval: 1.1 },
+    attack: { damage: 48, kind: 'physical', range: 0.7, windup: 0.3, backswing: 0.35, interval: 1.1 },
     hero: {
       mana: 260, manaRegen: 1.0,
       growth: { hp: 70, regen: 0.2, mana: 20, manaRegen: 0.08, damage: 3, armor: 0.4 },
@@ -68,8 +69,8 @@ export const UNITS = {
   },
   stormcaller: {
     name: 'Stormcaller', category: 'hero',
-    hp: 480, regen: 1.0, armor: 1, speed: 3.0, turnRate: 12, radius: 0.38, acquireRange: 6, bounty: 200, xp: 100,
-    attack: { damage: 40, kind: 'physical', range: 5.5, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 14 },
+    hp: 540, regen: 1.0, armor: 2, speed: 3.1, turnRate: 12, radius: 0.38, acquireRange: 6, bounty: 200, xp: 100,
+    attack: { damage: 46, kind: 'physical', range: 5.5, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 14 },
     hero: {
       mana: 380, manaRegen: 1.6,
       growth: { hp: 45, regen: 0.1, mana: 32, manaRegen: 0.12, damage: 2.5, armor: 0.25 },
@@ -92,6 +93,22 @@ export const UNITS = {
     name: 'Archer', category: 'creep',
     hp: 150, regen: 0, armor: 0, speed: 2.4, turnRate: 8, radius: 0.3, acquireRange: 6, bounty: 45, xp: 50,
     attack: { damage: 16, kind: 'physical', range: 5, windup: 0.5, backswing: 0.3, interval: 1.0, projectileSpeed: 12 },
+  },
+  // Jungle neutrals. acquireRange 0: they never start a fight.
+  wolf: {
+    name: 'Wolf', category: 'neutral',
+    hp: 320, regen: 0, armor: 1, speed: 3.4, turnRate: 10, radius: 0.35, acquireRange: 0, bounty: 38, xp: 45,
+    attack: { damage: 20, kind: 'physical', range: 0.5, windup: 0.3, backswing: 0.3, interval: 1.0 },
+  },
+  spider: {
+    name: 'Spider', category: 'neutral',
+    hp: 230, regen: 0, armor: 0, speed: 3.0, turnRate: 10, radius: 0.32, acquireRange: 0, bounty: 28, xp: 35,
+    attack: { damage: 15, kind: 'physical', range: 0.5, windup: 0.3, backswing: 0.3, interval: 0.9 },
+  },
+  golem: {
+    name: 'Rock Golem', category: 'neutral',
+    hp: 1100, regen: 0, armor: 5, speed: 2.4, turnRate: 6, radius: 0.6, acquireRange: 0, bounty: 110, xp: 140,
+    attack: { damage: 48, kind: 'physical', range: 0.6, windup: 0.5, backswing: 0.5, interval: 1.4 },
   },
   tower: {
     name: 'Tower', category: 'structure',

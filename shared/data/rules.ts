@@ -7,8 +7,8 @@ export const RULES = {
   /** Each wave, in spawn order. */
   wave: ['footman', 'footman', 'footman', 'archer'],
   /** Creeps' health and damage grow by this fraction every `waveGrowthEvery` seconds... */
-  waveGrowth: 0.1,
-  waveGrowthEvery: 300,
+  waveGrowth: 0.15,
+  waveGrowthEvery: 240,
   /**
    * ...and once a team has lost all its towers, the waves sent against it are
    * mega waves: stronger by this factor, with an extra footman. It ends stalemates.
@@ -16,9 +16,19 @@ export const RULES = {
   megaPower: 1.5,
   /** Creeps hit structures for this fraction of their damage: taking a tower takes a hero. */
   creepVsStructure: 0.5,
+  /** Jungle camps: who lives in each size of camp. */
+  camps: { small: ['wolf', 'wolf'], medium: ['spider', 'spider', 'spider'], large: ['golem', 'spider', 'spider'] },
+  /** Camps first fill at this time (seconds), then empty ones refill every `campRespawn`... */
+  firstCamps: 30,
+  campRespawn: 60,
+  /** ...unless someone is standing in the camp, this close. */
+  campBlock: 4,
+  /** Neutrals give up a chase this far from their camp, and heal this fraction of max health a second walking back. */
+  campLeash: 9,
+  campHeal: 0.15,
   /** Seconds a dead hero waits before reappearing at its base, plus `respawnPerLevel` for each hero level. */
   respawn: 6,
-  respawnPerLevel: 1.5,
+  respawnPerLevel: 3,
   /**
    * Total experience needed to reach each level: XP_TABLE[n] is level n + 1.
    * A hero gets experience for enemies that die within `xpRange`, split

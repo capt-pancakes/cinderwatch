@@ -3,7 +3,8 @@
 import { unitDef, type AttackDef } from '../../shared/data/units';
 import { ATK_BACKSWING, ATK_NONE, ATK_WINDUP, type Order, type Unit } from '../state';
 import { castAim, castPoint, fireCast } from '../abilities';
-import { attackDamage, isDisabled } from '../stats';
+import { RULES } from '../../shared/data/rules';
+import { attackDamage, isDisabled, maxHp } from '../stats';
 import { acquireTarget, dealDamage, drawAggro, edgeDist, findLive } from '../units';
 import type { Ctx } from '../world';
 import { clearPath, facingTo, moveToward, turnToward } from './movement';
@@ -46,8 +47,9 @@ function updateUnit(ctx: Ctx, u: Unit): void {
 
   // Idle, attack-moving and lane-walking units pick fights with enemies that come close.
   const first = u.orders[0];
+  // Only attack-moving picks on neutrals: nobody wakes a camp by walking past it.
   if (atk && (!first || first.t === 'attackMove' || first.t === 'lane')) {
-    const e = acquireTarget(ctx, u, def.speed === 0 ? atk.range : def.acquireRange);
+    const e = acquireTarget(ctx, u, def.speed === 0 ? atk.range : def.acquireRange, first?.t === 'attackMove');
     if (e) u.orders.unshift({ t: 'attack', target: e.id, auto: true });
   }
 
@@ -63,6 +65,14 @@ function updateUnit(ctx: Ctx, u: Unit): void {
       walkLane(ctx, u, o);
       break;
     }
+    if (o.t === 'camp') {
+      // Home, or walking back to it, healing on the way.
+      if (Math.hypot(u.x - o.x, u.z - o.z) > 0.4) {
+        moveToward(ctx, u, o.x, o.z, MOVE);
+        u.hp = Math.min(maxHp(u), u.hp + maxHp(u) * RULES.campHeal * dt);
+      } else clearPath(u);
+      break;
+    }
     if (o.t === 'cast') {
       if (castOrder(ctx, u, o)) continue; // done or impossible: on to the next order
       break;
@@ -73,7 +83,7 @@ function updateUnit(ctx: Ctx, u: Unit): void {
     }
     if (o.t === 'hold') {
       const keep = findLive(ctx.state, u.atkTarget);
-      const t = keep && keep.team !== u.team && !ctx.invulnerable.has(keep.id) && edgeDist(u, keep) <= atk.range ? keep : acquireTarget(ctx, u, atk.range);
+      const t = keep && keep.team !== u.team && !ctx.invulnerable.has(keep.id) && edgeDist(u, keep) <= atk.range ? keep : acquireTarget(ctx, u, atk.range, false);
       if (t) engaged = engage(ctx, u, atk, t, false, false);
       break;
     }
@@ -81,7 +91,10 @@ function updateUnit(ctx: Ctx, u: Unit): void {
     const t = findLive(ctx.state, o.target);
     const expired = o.until !== undefined && ctx.state.tick > o.until;
     const fled = t && o.auto && edgeDist(u, t) > (def.speed === 0 ? atk.range : def.acquireRange + AUTO_LEASH);
-    if (!t || expired || fled || ctx.invulnerable.has(t.id)) {
+    // Neutrals give up once drawn too far from their camp.
+    const home = u.camp >= 0 ? ctx.state.map.camps?.[u.camp] : undefined;
+    const leashed = !!home && Math.hypot(u.x - home.x, u.z - home.z) > RULES.campLeash;
+    if (!t || expired || fled || leashed || ctx.invulnerable.has(t.id)) {
       nextOrder(u);
       continue; // carry on with whatever was queued underneath, this same tick
     }

@@ -30,10 +30,30 @@ export interface StructureSpec {
   x: number;
   z: number;
   /**
-   * 1 = outer tower, 2 = inner tower, 3 = core. A structure can't be harmed
-   * while its team still has a live structure of the tier below.
+   * 1 = outer tower, 2 = inner tower, 3 = core. A tower can't be harmed while
+   * its team's tower of the tier below in the same lane stands; a core, while
+   * every lane still has a tower of its team standing.
    */
   tier: number;
+  /** The lane a tower guards (index into `lanes`). Absent for cores. */
+  lane?: number;
+}
+
+export type CampSize = 'small' | 'medium' | 'large';
+
+/** A jungle camp: where its neutral monsters stand and come back to. */
+export interface CampSpec {
+  x: number;
+  z: number;
+  size: CampSize;
+}
+
+/** A shallow river, walkable: drawn as water, with no effect on play. */
+export interface RiverSpec {
+  /** Centre line as flat [x, z, ...]. */
+  pts: number[];
+  /** Half-width. */
+  half: number;
 }
 
 export interface MapSpec {
@@ -50,6 +70,8 @@ export interface MapSpec {
   structures: StructureSpec[];
   /** Where each team's heroes and creeps appear, indexed by team. */
   spawns: { x: number; z: number }[];
+  camps?: CampSpec[];
+  river?: RiverSpec;
 }
 
 /** A small arena with a wall down the middle, for tests and the M1 demo. */

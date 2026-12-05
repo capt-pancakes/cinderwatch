@@ -182,24 +182,25 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
 
   callGuard(ctx, u, lvl, def, x, z) {
     const n = v(def, 'count', lvl), until = ctx.state.tick + Math.round(v(def, 'duration', lvl) * TICK_RATE);
-    const lane = ctx.state.map.lanes[0];
+    const lanes = ctx.state.map.lanes;
     for (let k = 0; k < n; k++) {
       const a = (k / n) * Math.PI * 2 + rngRange(ctx.state.rng, 0, 1);
       const gx = x + Math.sin(a) * 0.7, gz = z + Math.cos(a) * 0.7;
       const orders: Order[] = [];
-      if (lane) {
-        // Join the lane at its nearest point and push toward the enemy.
+      // Join the nearest lane at its nearest point and push toward the enemy.
+      let li = -1, i0 = 0, best = Infinity;
+      lanes.forEach((lane, l) => {
         const pts = lane.pts;
-        let i0 = 0, best = Infinity;
         for (let i = 0; i < pts.length / 2; i++) {
           const d = Math.hypot(pts[2 * i]! - gx, pts[2 * i + 1]! - gz);
           if (d < best) {
             best = d;
+            li = l;
             i0 = i;
           }
         }
-        orders.push({ t: 'lane', lane: 0, dir: u.team === 0 ? 1 : -1, i: i0, off: rngRange(ctx.state.rng, -0.8, 0.8) });
-      }
+      });
+      if (li >= 0) orders.push({ t: 'lane', lane: li, dir: u.team === 0 ? 1 : -1, i: i0, off: rngRange(ctx.state.rng, -0.8, 0.8) });
       const g = spawnUnit(ctx.state, { kind: 'guard', team: u.team, x: gx, z: gz, facing: u.facing, orders }, ctx.events);
       g.expiresAt = until;
     }

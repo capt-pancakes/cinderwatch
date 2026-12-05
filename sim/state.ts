@@ -1,4 +1,4 @@
-import type { AnimState, DamageKind, EntityId, PlayerId, PlayerState, Team } from '../shared/protocol';
+import type { AnimState, DamageKind, EntityId, PlayerId, PlayerState, Team, UnitTeam } from '../shared/protocol';
 import type { MapSpec } from '../shared/map/spec';
 import type { RngState } from '../shared/rng';
 import type { BotLevel } from '../shared/data/bots';
@@ -71,7 +71,7 @@ export interface Effect {
   ability: string;
   src: EntityId;
   owner: PlayerId | null;
-  team: Team;
+  team: UnitTeam;
   level: number;
   x: number;
   z: number;
@@ -88,6 +88,8 @@ export type Order =
    * (creeps and towers drawn onto a hero only stay angry for a while).
    */
   | { t: 'attack'; target: EntityId; auto: boolean; until?: number }
+  /** Neutrals at home: stand at their camp (index into map.camps), walking back and healing if away. */
+  | { t: 'camp'; camp: number; x: number; z: number }
   /** Creeps walking their lane: `i` is the waypoint they head for, `dir` +1 toward team 1's base, -1 back. */
   | { t: 'lane'; lane: number; dir: 1 | -1; i: number; off: number }
   | { t: 'hold' }
@@ -101,10 +103,14 @@ export const ATK_NONE = 0, ATK_WINDUP = 1, ATK_BACKSWING = 2;
 export interface Unit {
   id: EntityId;
   kind: string;
-  team: Team;
+  team: UnitTeam;
   owner: PlayerId | null;
   /** Structures only: 1 outer tower, 2 inner tower, 3 core. 0 for everything else. */
   tier: number;
+  /** Towers: the lane they guard. -1 for everything else. */
+  lane: number;
+  /** Neutrals: their camp (index into map.camps). -1 for everything else. */
+  camp: number;
   x: number;
   z: number;
   facing: number;
@@ -148,7 +154,7 @@ export interface Unit {
 export interface Projectile {
   id: EntityId;
   src: EntityId;
-  team: Team;
+  team: UnitTeam;
   target: EntityId;
   x: number;
   z: number;

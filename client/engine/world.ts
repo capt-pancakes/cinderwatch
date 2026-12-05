@@ -12,7 +12,7 @@ import { createLegacyEngine, type LegacyEngine } from 'virtual:legacy-engine';
 import { abilityDef, ABILITIES } from '../../shared/data/abilities';
 import { unitDef } from '../../shared/data/units';
 import type { MapSpec } from '../../shared/map/spec';
-import type { EntityId, SimEvent, Team, UnitState } from '../../shared/protocol';
+import { NEUTRAL, type EntityId, type SimEvent, type Team, type UnitState, type UnitTeam } from '../../shared/protocol';
 
 /** A unit as the renderer sees it: a snapshot unit, smoothed. */
 export interface DrawUnit extends UnitState {
@@ -37,7 +37,7 @@ interface Rig {
 }
 interface UnitView {
   kind: string;
-  team: Team;
+  team: UnitTeam;
   e: Rig;
   hero: boolean;
   /** Seconds left of the follow-through after a cast went off. */
@@ -87,7 +87,7 @@ interface LegacyTower {
 export interface HealthBar {
   x: number; y: number; z: number;
   frac: number;
-  team: Team;
+  team: UnitTeam;
   hero: boolean;
   structure: boolean;
   invulnerable: boolean;
@@ -110,6 +110,14 @@ interface Fall { x: number; z: number; r: number; t: number; T: number }
 
 const TEAM_FIRE = [[1, 0.56, 0.26], [0.26, 0.5, 1]] as const;
 const SKEL_EYE = [0.058, 0.185, 0.152, 0.07] as const;
+/** Jungle creatures: the bestiary rig each is drawn with, its size, eyes (offset and size, colour) and how it dies. */
+type Eye = readonly [number, number, number, number];
+type Rgb = readonly [number, number, number];
+const BEASTS: Record<string, { scale: number; eye: Eye; glow: Rgb; tint: number[] | null; death: 'fur' | 'bug' | 'rock'; top: number }> = {
+  wolf: { scale: 1.25, eye: [0.05, 0.27, 0.63, 0.04], glow: [3.4, 2.6, 0.3], tint: [0.8, 0.8, 0.9], death: 'fur', top: 1.15 },
+  spider: { scale: 1.9, eye: [0.05, 0.055, 0.19, 0.035], glow: [3.4, 0.3, 0.2], tint: [0.6, 0.55, 0.6], death: 'bug', top: 0.95 },
+  golem: { scale: 1.6, eye: [0.04, 0.1, 0.17, 0.05], glow: [3.2, 2.6, 1.6], tint: null, death: 'rock', top: 2.1 },
+};
 
 export class World {
   readonly E: LegacyEngine;
@@ -130,6 +138,8 @@ export class World {
   private readonly hud: HTMLCanvasElement;
   private readonly lobs: Lob[] = [];
   private readonly falls: Fall[] = [];
+  /** A pale light over each jungle camp while something lives in it, so camps can be found at night. */
+  private readonly campLights: { lI: number; lx: number; ly: number; lz: number; alive: boolean; lseed: number; lCol: number }[];
   /** Set by the frontend while an ability is being aimed. */
   aim: Aim | null = null;
 
@@ -154,6 +164,7 @@ export class World {
     E.CAM.yaw = 0; // your base bottom left, theirs top right
     E.CAM.elev = (44 * Math.PI) / 180;
     E.CAM.zoom = 1;
+    this.campLights = (map.camps ?? []).map((c, i) => ({ lI: 14, lx: c.x, ly: B.heightAt(c.x, c.z) + 2.6, lz: c.z, alive: true, lseed: i * 1.7, lCol: 0x9ec4ff }));
     this.hud = document.getElementById('hud') as HTMLCanvasElement;
     window.addEventListener('resize', () => E.resizeRenderer());
     // Browsers only allow sound after the player does something.
@@ -223,9 +234,20 @@ export class World {
       const a = last.facing + Math.PI; // thrown backwards
       const ix = Math.sin(a) * 1.4, iz = Math.cos(a) * 1.4;
       this.pose(uv, last, 0);
-      E.shatter((e: Rig) => this.rig(uv, e), uv.e, [ix, 0.8, iz], { spread: 0.9, life: uv.hero ? 1.6 : 0.8 });
-      E.fxDust(uv.e.x, uv.e.y + 0.1, uv.e.z, 3, 0.5, { a: 0.35 });
-      E.sfx(uv.team === 0 ? 'footmanDie' : 'boneRattle', uv.e.x, uv.e.z, 0.8, E.rnd());
+      const beast = BEASTS[uv.kind];
+      if (beast?.death === 'rock') {
+        E.shatter((e: Rig) => this.rig(uv, e), uv.e, [ix, 1.4, iz], { spread: 1.8, life: 0.9 });
+        E.sfx('hammer', uv.e.x, uv.e.z, 1, E.rnd());
+        E.fxDust(uv.e.x, uv.e.y + 0.2, uv.e.z, 9, 0.9, { speed: 2.4 });
+      } else if (beast) {
+        E.shatter((e: Rig) => this.rig(uv, e), uv.e, [ix, beast.death === 'fur' ? 2.2 : 1.8, iz], { spread: beast.death === 'fur' ? 1.2 : 1.6, life: 0.6 });
+        E.sfx(beast.death === 'fur' ? 'ratSqueal' : 'squelch', uv.e.x, uv.e.z, 0.6, E.rnd());
+        E.fxDust(uv.e.x, uv.e.y + 0.1, uv.e.z, 2, 0.4, { a: 0.3 });
+      } else {
+        E.shatter((e: Rig) => this.rig(uv, e), uv.e, [ix, 0.8, iz], { spread: 0.9, life: uv.hero ? 1.6 : 0.8 });
+        E.fxDust(uv.e.x, uv.e.y + 0.1, uv.e.z, 3, 0.5, { a: 0.35 });
+        E.sfx(uv.team === 0 ? 'footmanDie' : 'boneRattle', uv.e.x, uv.e.z, 0.8, E.rnd());
+      }
       if (uv.light) uv.light.alive = false;
       this.units.delete(id);
     }
@@ -279,7 +301,8 @@ export class World {
         if (!v) this.units.set(u.id, (v = this.makeUnit(u)));
         this.pose(v, u, dt);
         const M = this.rig(v, v.e);
-        if (u.team === 1) this.eyes(M, v.e.scale);
+        if (BEASTS[u.kind]) this.eyes(M, v.e.scale, BEASTS[u.kind]!.eye, BEASTS[u.kind]!.glow);
+        else if (u.team === 1) this.eyes(M, v.e.scale);
         if (v.hero) E.FX.add.push(u.x, v.e.y + 0.06, u.z, 1.9, 1.9, 0, 0, 0.5, 0.9, 0.35, 0.35, 4, 0, 0.52, 1);
         if (u.buffs.length) this.drawBuffs(u, v, dt);
         else v.e.tint = this.baseTint(v);
@@ -288,13 +311,17 @@ export class World {
           torches.push(v.light);
         }
       }
-      const top = u.kind === 'tower' ? 5.2 : u.kind === 'core' ? 10.2 : (v_top(u.kind) * (this.units.get(u.id)?.e.scale ?? 1));
+      const top = u.kind === 'tower' ? 5.2 : u.kind === 'core' ? 10.2 : BEASTS[u.kind]?.top ?? (v_top(u.kind) * (this.units.get(u.id)?.e.scale ?? 1));
       this.bars.push({
         x: u.x, y: this.heightAt(u.x, u.z) + top, z: u.z,
         frac: Math.max(0, u.hp / u.hpMax), team: u.team,
         hero: def.category === 'hero', structure: def.category === 'structure',
         invulnerable: u.invulnerable, full: u.hp >= u.hpMax,
       });
+    }
+
+    for (const [i, c] of (this.map.camps ?? []).entries()) {
+      if (units.some((u) => u.team === NEUTRAL && Math.abs(u.x - c.x) < 6 && Math.abs(u.z - c.z) < 6)) torches.push(this.campLights[i]!);
     }
 
     // Projectiles: flaming arrows, arcing from the shooter to the target.
@@ -367,7 +394,10 @@ export class World {
   private makeUnit(u: UnitState): UnitView {
     const E = this.E, I = E.KIT.item, hero = unitDef(u.kind).category === 'hero';
     const e: Rig = { x: u.x, y: 0, z: u.z, yaw: u.facing, ph: E.rnd() * 6, mv: 0, atk: -1, flash: 0, flinch: 0, scale: 0.9, tint: null, weapon: null, wScale: 1, shield: null };
-    if (u.kind === 'stormcaller') {
+    const beast = BEASTS[u.kind];
+    if (beast) {
+      Object.assign(e, { scale: beast.scale, tint: beast.tint, heavy: u.kind === 'golem' });
+    } else if (u.kind === 'stormcaller') {
       Object.assign(e, { scale: 1.16, weapon: I.staff, wScale: 1.1, staff: true, hood: true, robe: true, tint: [0.86, 0.95, 1.18] });
     } else if (hero) {
       Object.assign(e, { scale: 1.22, weapon: I.sword, wScale: 1.3, shield: I.shieldR, helm: true, plate: true, tint: [1.08, 1, 0.9] });
@@ -419,7 +449,14 @@ export class World {
     if (atk && u.anim === 'attack') {
       // The blow lands when the windup ends: map that onto the rig's strike (t ≈ 0.45).
       const t = u.animT;
-      if (e.bow) {
+      if (u.kind === 'wolf' || u.kind === 'spider') {
+        // Four legs, no arms: lunge in on the bite and spring back.
+        const k = t < atk.windup ? Math.pow(t / atk.windup, 2) : Math.max(0, 1 - (t - atk.windup) / Math.max(0.05, atk.backswing));
+        const reach = 0.35 * e.scale;
+        e.x += Math.sin(u.facing) * k * reach;
+        e.z += Math.cos(u.facing) * k * reach;
+        e.ph += dt * 10 * k;
+      } else if (e.bow) {
         e.draw = Math.min(1, t / atk.windup);
         if (t > atk.windup) e.draw = 0;
       } else {
@@ -431,18 +468,21 @@ export class World {
 
   private rig(v: UnitView, e: Rig): THREE.Matrix4 {
     const E = this.E;
+    if (v.kind === 'wolf') return E.rigWolf(e);
+    if (v.kind === 'spider') return E.rigSpider(e);
+    if (v.kind === 'golem') return E.rigHuman(E.KIT.golem, E.SPEC.golem, e);
     return v.team === 0 ? E.rigHuman(E.KIT.foot, E.SPEC.foot, e) : E.rigHuman(E.KIT.skel, E.SPEC.skel, e);
   }
 
   /** The skeletons' glowing eyes, as drawMonster() does them. */
-  private eyes(M: THREE.Matrix4, sc: number): void {
-    const E = this.E, ey = SKEL_EYE, c = [3.4, 0.9, 0.2], v = E._tv, tw = 0.8 + 0.2 * Math.sin(this.t * 9);
+  private eyes(M: THREE.Matrix4, sc: number, ey: Eye = SKEL_EYE, c: Rgb = [3.4, 0.9, 0.2]): void {
+    const E = this.E, v = E._tv, tw = 0.8 + 0.2 * Math.sin(this.t * 9);
     for (const sg of [-1, 1]) {
       v.set(sg * ey[0], ey[1], ey[2]).applyMatrix4(M);
       E.FX.add.push(v.x, v.y, v.z, ey[3] * sc * 1.5, ey[3] * sc * 1.5, 0, 0, c[0], c[1], c[2], tw, 0, 0, 0, 0);
     }
     v.set(0, ey[1], ey[2]).applyMatrix4(M);
-    E.FX.add.push(v.x, v.y, v.z, ey[3] * sc * 9, ey[3] * sc * 9, 0, 0, c[0]! * 0.3, c[1]! * 0.3, c[2]! * 0.3, 0.5 * tw, 2, 0, 0, 0);
+    E.FX.add.push(v.x, v.y, v.z, ey[3] * sc * 9, ey[3] * sc * 9, 0, 0, c[0] * 0.3, c[1] * 0.3, c[2] * 0.3, 0.5 * tw, 2, 0, 0, 0);
   }
 
   // A tower is the legacy archer tower, built instantly, its archers aimed by the backend's choice of target.
@@ -458,10 +498,10 @@ export class World {
       if (tier >= 2) { t.lvl = 2; t.clearModel(true); (t as unknown as { begin(): void }).begin(); }
       t.bt = t.tEnd;
       t.update(0); // finishes the build
-      const fire = TEAM_FIRE[u.team];
+      const fire = TEAM_FIRE[u.team as Team];
       Object.assign(t.em, { r: fire[0], g: fire[1], b: fire[2] });
       for (const f of [t.flame, t.flame2]) if (f) Object.assign(f, { r: fire[0], g: fire[1], b: fire[2] });
-      tv = { t, team: u.team, aim: null, aimT: 0, windup: unitDef('tower').attack!.windup, animT: 0, attacking: false };
+      tv = { t, team: u.team as Team, aim: null, aimT: 0, windup: unitDef('tower').attack!.windup, animT: 0, attacking: false };
       this.towers.set(u.id, tv);
     }
     const t = tv.t;
@@ -497,7 +537,7 @@ export class World {
     if (this.cores.has(u.id)) return;
     const c = E.buildMobaCore(this.B, u.x, u.z, u.team);
     E.R.scene.add(c.mesh);
-    const fire = TEAM_FIRE[u.team];
+    const fire = TEAM_FIRE[u.team as Team];
     const flame = E.addFlame({ x: c.beacon.x, y: c.beacon.y, z: c.beacon.z, size: 0.75, layers: 2, glow: 0.6, r: fire[0], g: fire[1], b: fire[2] });
     if (u.team === 0) E.LT.beaconPos = { x: c.beacon.x, y: c.beacon.y, z: c.beacon.z };
     else {
@@ -707,7 +747,7 @@ export class World {
       c.globalAlpha = b.full ? 0.55 : 0.95;
       c.fillStyle = '#08090c';
       c.fillRect(x - pix, y - pix, w + 2 * pix, h + 2 * pix);
-      c.fillStyle = b.invulnerable ? '#8a93a2' : b.team === 0 ? (b.hero ? '#9be07a' : '#7fb6ea') : b.frac > 0.5 ? '#d9a13c' : b.frac > 0.25 ? '#e0762c' : '#e04a32';
+      c.fillStyle = b.invulnerable ? '#8a93a2' : b.team === 0 ? (b.hero ? '#9be07a' : '#7fb6ea') : b.team === NEUTRAL ? '#c9b98a' : b.frac > 0.5 ? '#d9a13c' : b.frac > 0.25 ? '#e0762c' : '#e04a32';
       c.fillRect(x, y, Math.max(pix, Math.round(w * b.frac)), h);
     }
     c.globalAlpha = 1;
