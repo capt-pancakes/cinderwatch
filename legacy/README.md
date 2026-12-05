@@ -6,9 +6,7 @@ A self-playing 3D isometric tower defense in a single HTML file.
 
 A handful of firelit towers hold the great beacon of a ruined keep against endless columns of monsters, across five lands from a dark mountain pass to a snowfield, a bog, a lava scar and a desert at dusk. An AI commander plays from the moment the page loads, and you can take over at any time.
 
-**[Play it in your browser](https://kevintngo.github.io/cinderwatch/)** · [Watch 20 seconds of gameplay](https://kevintngo.github.io/cinderwatch/media/gameplay-20s.mp4)
-
-![A bone giant falls apart between the towers](../media/screenshot.jpg)
+To play it, build it (see below) or open `legacy/index.html`.
 
 ## What is in it
 
@@ -26,10 +24,6 @@ A handful of firelit towers hold the great beacon of a ruined keep against endle
 - **A miniature look.** The scene is drawn at about half resolution, then given an ordered dither, a depth-aware tilt-shift blur, a vignette and film grain.
 - **No asset files.** Every model, texture and sound is generated in code.
 - **Small comforts.** The first time each monster appears, a line says what it does. Tower menus show what the next level brings. The wave plate shows the gold for calling a wave early. Your best wave and your mute setting are remembered.
-
-![Frostfall, Mirefen, Emberscar and Duskmesa](../media/biomes.jpg)
-
-![The battlefield breaking apart](../media/crumble.jpg)
 
 ## Controls
 
@@ -113,7 +107,7 @@ This joins `src/*.js` into `index.html` and inlines three.js from `vendor/`.
 
 ## Development tools
 
-Both tools drive headless Chrome and need Node 22 or newer. Set `CHROME` if Chrome is not in the default macOS location, and `FFMPEG` if `ffmpeg` is not on your path.
+`cdp.js` drives headless Chrome and needs Node 22 or newer. Set `CHROME` if Chrome is not in the default macOS location.
 
 ```bash
 node legacy/tools/cdp.js "seed=4&ff=30" wait:2000 shot:battle eval:"__cw.G.lives"
@@ -124,13 +118,6 @@ node legacy/tools/cdp.js "seed=4&ff=30" wait:2000 shot:battle eval:"__cw.G.lives
 ```bash
 MOBILE=1 DPR=3 node legacy/tools/cdp.js "seed=4" 390,844 wait:2000 tap:195,500 shot:phone rotate:844,390 shot:phone-wide
 ```
-
-```bash
-node legacy/tools/record.js scan 4 200
-node legacy/tools/record.js capture 4 5130-5490,9870-10230 out.mp4
-```
-
-`record.js` steps the game at a fixed 1/60 s, so a seed always replays the same way. `scan` logs what happens when, `stills` saves frames, and `capture` writes a video of the given frame ranges with the game's own audio.
 
 URL flags, for example `index.html#seed=4&fps=1`:
 
@@ -144,7 +131,7 @@ URL flags, for example `index.html#seed=4&fps=1`:
 | `nodof=1` | Turn off the tilt-shift blur |
 | `noscale=1` | Turn off automatic resolution scaling |
 | `noopt=1` | Refresh every shadow map every frame and blur every pixel, for comparing speed |
-| `manual=1` | Do not start the loop (used by `record.js`) |
+| `manual=1` | Do not start the loop |
 
 ## License
 

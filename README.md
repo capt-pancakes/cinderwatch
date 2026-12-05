@@ -26,7 +26,7 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | `sim/` | The backend: all game logic, as a fixed 30 Hz simulation. `systems/` holds commands, unit behaviour, movement and physics; `nav.ts` is the pathfinder; `harness.ts` runs scripted matches headless |
 | `client/` | The frontend: input and HUD (`main.ts`), the link to the backend (`bridge.ts`, `sim.worker.ts`), and the renderer (`engine/world.ts`, driving the legacy rendering code forked into `engine/legacy/`) |
 | `tools/` | Development scripts |
-| `legacy/` | The original game and its build and recording tools |
+| `legacy/` | The original game and its build tools |
 | `docs/` | The plan |
 
 ## The one rule

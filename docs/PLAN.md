@@ -111,7 +111,7 @@ interface Bridge {
   input/           mouse/touch/keys/gamepad -> Command
 
 /legacy            the current src/ + index.html, kept as a reference until the port is done, then deleted
-/tools             build, headless replay, video capture
+/tools             build, headless replay
 ```
 
 **Build.** Use Vite with TypeScript in strict mode, and `vite-plugin-singlefile` to keep producing one `index.html` that works offline. three.js becomes an npm dependency instead of the vendored copy.
@@ -216,14 +216,13 @@ Each one ends with something playable or checkable and a clear "done" test.
 Delivered as planned, with these differences:
 - `sim/` and `shared/` are type-checked with no DOM types (`tsconfig.core.json`), so browser globals fail to compile there as well as failing lint.
 - three.js came from npm as r187. M2 pinned it to **r170**, the version the legacy shaders patch (`ShaderChunk` edits). Moving past r170 means re-checking those patches.
-- The video was **not** moved out of git yet. It needs a decision on where it should live (Git LFS, a release asset, or dropped). Until then, avoid re-recording it.
+- The video and screenshots (`media/`) and the video recorder were removed after M2, at your request.
 - GitHub Pages deployment is not set up. CI builds `dist/index.html` and keeps it as a downloadable artifact.
 
 - Add Vite, TypeScript (strict), ESLint and vitest. Set up a single-file build.
 - Move `src/` and `index.html` to `legacy/`, unchanged, so the old game stays playable for reference.
 - ESLint rule: no `three`, DOM or `Math.random` in `sim/` or `shared/`.
 - CI on GitHub Actions: type-check, lint, tests, build.
-- Move `media/gameplay-20s.mp4` out of git or into Git LFS (see the clean-up note below).
 - **Done when:** `npm run build` produces `dist/index.html`, CI is green, and the legacy game still opens.
 
 ### M1: The boundary, with nothing on screen yet (small–medium) — done
@@ -316,7 +315,7 @@ If milestones M0–M5 follow the rules above, this is new code around an unchang
 ## 10. Housekeeping
 
 - **README links.** They point to another account's GitHub Pages deployment. Repoint them, or replace them once this repo deploys its own build.
-- **Repo size.** `.git` is about 92 MB, mostly copies of the 31 MB video. Moving it to LFS or a release asset stops the growth. Shrinking the history would mean a history rewrite, which needs your explicit go-ahead.
+- **Repo size.** The video is gone from the working tree, but `.git` still holds its old copies (about 90 MB). Shrinking that needs a history rewrite and force-push, which needs your explicit go-ahead.
 - **Committed build.** `index.html` will no longer be committed to the main branch. CI builds it and deploys to GitHub Pages.
 
 ## 11. Open questions for you
