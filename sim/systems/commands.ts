@@ -4,6 +4,8 @@
 import { clamp } from '../../shared/math';
 import type { CommandEnvelope } from '../../shared/protocol';
 import { ATK_NONE, type Order } from '../state';
+import { abilityDef } from '../../shared/data/abilities';
+import { canLevel, castProblem, heroPlayer } from '../abilities';
 import { findLive } from '../units';
 import type { Ctx } from '../world';
 import { clearPath } from './movement';
@@ -48,8 +50,30 @@ export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
       break;
     case 'stop':
       break;
-    case 'cast':
-      return reject('abilities arrive in M3');
+    case 'levelUp': {
+      const p = heroPlayer(ctx, u);
+      if (!p) return reject('only heroes have abilities');
+      const why = canLevel(p, cmd.slot);
+      if (why) return reject(why);
+      p.abilities[cmd.slot]!.level++;
+      p.points--;
+      return;
+    }
+    case 'cast': {
+      const why = castProblem(ctx, u, cmd.slot, cmd.target ?? 0);
+      if (why) return reject(why);
+      const def = abilityDef(heroPlayer(ctx, u)!.abilities[cmd.slot]!.key);
+      let x = u.x, z = u.z;
+      if (def.targeting === 'point') {
+        const p = point(cmd.x ?? NaN, cmd.z ?? NaN);
+        if (!p) return reject('bad position');
+        x = p.x;
+        z = p.z;
+      }
+      order = { t: 'cast', slot: cmd.slot, target: def.targeting === 'unit' ? cmd.target! : 0, x, z };
+      queue = !!cmd.queue;
+      break;
+    }
   }
 
   if (queue && u.orders.length > 0) {

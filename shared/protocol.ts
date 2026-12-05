@@ -18,9 +18,11 @@ export type Command =
   | { t: 'move'; unit: EntityId; x: number; z: number; queue?: boolean }
   | { t: 'attackMove'; unit: EntityId; x: number; z: number; queue?: boolean }
   | { t: 'attack'; unit: EntityId; target: EntityId; queue?: boolean }
-  | { t: 'cast'; unit: EntityId; slot: number; target?: EntityId; x?: number; z?: number }
+  | { t: 'cast'; unit: EntityId; slot: number; target?: EntityId; x?: number; z?: number; queue?: boolean }
   | { t: 'stop'; unit: EntityId }
-  | { t: 'hold'; unit: EntityId };
+  | { t: 'hold'; unit: EntityId }
+  /** Spend a skill point on the ability in `slot` (0-3: Q, W, E, R). */
+  | { t: 'levelUp'; unit: EntityId; slot: number };
 
 /** A command as the backend receives it: who sent it. */
 export interface CommandEnvelope {
@@ -36,9 +38,17 @@ export type SimEvent =
   | { t: 'spawn'; id: EntityId }
   | { t: 'attack'; src: EntityId; dst: EntityId }
   | { t: 'launch'; src: EntityId; proj: EntityId }
-  | { t: 'hit'; src: EntityId; dst: EntityId; amount: number; kind: DamageKind }
+  /** `over`: part of damage over time (a burn), not a blow. `absorbed`: what a shield took. */
+  | { t: 'hit'; src: EntityId; dst: EntityId; amount: number; kind: DamageKind; over?: boolean; absorbed?: number }
   | { t: 'death'; id: EntityId; killer?: EntityId; bounty?: number }
+  /** An ability went off (at the end of its cast point). */
   | { t: 'cast'; src: EntityId; ability: string; x: number; z: number; target?: EntityId }
+  /**
+   * An ability's effect landed somewhere other than its cast: a delayed blast,
+   * a chain of jumps (`ids` in order), a dash's end.
+   */
+  | { t: 'impact'; src: EntityId; ability: string; x: number; z: number; ids?: EntityId[] }
+  | { t: 'buff'; dst: EntityId; buff: string; on: boolean }
   | { t: 'gold'; player: PlayerId; amount: number; x: number; z: number }
   | { t: 'level'; id: EntityId; level: number }
   | { t: 'rejected'; player: PlayerId; reason: string }
@@ -66,6 +76,13 @@ export interface UnitState {
   animT: number;
   /** Structures protected by a living structure in front of them. */
   invulnerable: boolean;
+  /** 0 for units without mana. */
+  mana: number;
+  manaMax: number;
+  /** Hero level; 0 for everything else. */
+  level: number;
+  /** Active buff keys (stun, slow, burn, shield, ...), for drawing. */
+  buffs: string[];
 }
 
 export interface ProjectileState {
@@ -74,6 +91,14 @@ export interface ProjectileState {
   target: EntityId;
   x: number;
   z: number;
+}
+
+export interface AbilityState {
+  key: string;
+  /** 0 = not learned yet. */
+  level: number;
+  /** Seconds until it can be cast again. */
+  cd: number;
 }
 
 export interface PlayerState {
@@ -87,6 +112,13 @@ export interface PlayerState {
   gold: number;
   /** Creeps (and other units) this player's hero landed the killing blow on. */
   lastHits: number;
+  /** Hero experience and level. They survive the hero's death. */
+  xp: number;
+  level: number;
+  /** Unspent skill points. */
+  points: number;
+  /** The hero's abilities, in slot order Q, W, E, R. */
+  abilities: AbilityState[];
 }
 
 /** What the frontend sees after each tick. */

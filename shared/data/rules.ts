@@ -6,8 +6,18 @@ export const RULES = {
   waveInterval: 30,
   /** Each wave, in spawn order. */
   wave: ['footman', 'footman', 'footman', 'archer'],
-  /** Seconds a dead hero waits before reappearing at its base. */
-  respawn: 8,
+  /** Seconds a dead hero waits before reappearing at its base, plus `respawnPerLevel` for each hero level. */
+  respawn: 6,
+  respawnPerLevel: 1.5,
+  /**
+   * Total experience needed to reach each level: XP_TABLE[n] is level n + 1.
+   * A hero gets experience for enemies that die within `xpRange`, split
+   * between the heroes there.
+   */
+  xpTable: [0, 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400, 6500, 7700],
+  xpRange: 10,
+  /** Ultimates can be learned at these hero levels, one level each. */
+  ultLevels: [6, 9, 12],
   /** Units near their own base heal this fraction of max health per second. */
   fountainRadius: 9,
   fountainHeal: 0.06,
@@ -21,3 +31,21 @@ export const RULES = {
   /** Creeps and towers treat a hero as this much further away than it is: they prefer other targets. */
   heroAvoidance: 3,
 } as const;
+
+export const MAX_LEVEL = RULES.xpTable.length;
+
+/** The hero level for an amount of experience. */
+export function levelForXp(xp: number): number {
+  let lvl = 1;
+  while (lvl < MAX_LEVEL && xp >= RULES.xpTable[lvl]!) lvl++;
+  return lvl;
+}
+
+/**
+ * The highest level an ability may have at a hero level: basic abilities
+ * one level per two hero levels (1, 3, 5, 7), ultimates at 6, 9 and 12.
+ */
+export function abilityLevelCap(heroLevel: number, ult: boolean): number {
+  if (ult) return RULES.ultLevels.filter((l) => heroLevel >= l).length;
+  return Math.min(4, Math.ceil(heroLevel / 2));
+}

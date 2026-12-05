@@ -72,6 +72,6 @@ describe('golden replay', () => {
   it('the battle plays out exactly as recorded', () => {
     const r = runSim(battle, battleScript, 900);
     expect(r.events.some((e) => e.t === 'hit' && e.src === 1)).toBe(true); // the hero really fights
-    expect(r.hash).toBe('391989cd');
+    expect(r.hash).toBe('681305ef');
   });
 });

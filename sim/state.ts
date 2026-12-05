@@ -21,10 +21,46 @@ export interface State {
   units: Unit[];
   projectiles: Projectile[];
   players: PlayerState[];
+  /** Ability effects waiting to land (a lobbed bomb, a fall of fire). */
+  effects: Effect[];
   winner: Team | null;
 }
 
-export const STATE_VERSION = 3;
+export const STATE_VERSION = 4;
+
+/**
+ * Something on a unit for a while. One struct for every kind, keyed by `key`;
+ * the fields a kind doesn't use stay 0. What each key does is in sim/buffs.ts.
+ */
+export interface Buff {
+  key: string;
+  /** Who put it there, and whose player gets the credit for damage it does. */
+  src: EntityId;
+  owner: PlayerId | null;
+  /** The tick it ends on. */
+  until: number;
+  /** Slow fraction, burn damage per second, shield left, armor bonus. */
+  value: number;
+  /** Forced movement (charge, knockback), units per second. */
+  vx: number;
+  vz: number;
+  /** Charge: who has been hit already. */
+  hit: EntityId[];
+  level: number;
+}
+
+export interface Effect {
+  id: EntityId;
+  ability: string;
+  src: EntityId;
+  owner: PlayerId | null;
+  team: Team;
+  level: number;
+  x: number;
+  z: number;
+  /** The tick it lands on. */
+  at: number;
+}
 
 export type Order =
   | { t: 'move'; x: number; z: number }
@@ -37,7 +73,9 @@ export type Order =
   | { t: 'attack'; target: EntityId; auto: boolean; until?: number }
   /** Creeps walking their lane: `i` is the waypoint they head for, `dir` +1 toward team 1's base, -1 back. */
   | { t: 'lane'; lane: number; dir: 1 | -1; i: number; off: number }
-  | { t: 'hold' };
+  | { t: 'hold' }
+  /** Cast the ability in `slot` at a unit or a point (abilities with no target use the caster's position). */
+  | { t: 'cast'; slot: number; target: EntityId; x: number; z: number };
 
 /** 0 = not attacking, 1 = winding up, 2 = recovering. */
 export type AttackPhase = 0 | 1 | 2;
@@ -72,6 +110,15 @@ export interface Unit {
   atkTarget: EntityId;
   /** Time until the next attack may start. */
   cd: number;
+
+  /** Heroes: their level. 0 for everything else. */
+  level: number;
+  mana: number;
+  buffs: Buff[];
+  /** Time left before the cast in progress goes off; 0 when not casting. */
+  castT: number;
+  /** Summons vanish on this tick. */
+  expiresAt: number | null;
 
   anim: AnimState;
   animT: number;

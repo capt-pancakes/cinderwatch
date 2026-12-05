@@ -2,6 +2,8 @@
 
 import { unitDef, type AttackDef } from '../../shared/data/units';
 import { ATK_BACKSWING, ATK_NONE, ATK_WINDUP, type Order, type Unit } from '../state';
+import { castAim, castPoint, fireCast } from '../abilities';
+import { attackDamage, isDisabled } from '../stats';
 import { acquireTarget, dealDamage, drawAggro, edgeDist, findLive } from '../units';
 import type { Ctx } from '../world';
 import { clearPath, facingTo, moveToward, turnToward } from './movement';
@@ -28,6 +30,20 @@ function updateUnit(ctx: Ctx, u: Unit): void {
   u.cd = Math.max(0, u.cd - dt);
   const animBefore = u.anim;
 
+  // Stunned, thrown or charging: no orders, and any swing or cast is lost.
+  // The orders stay, and carry on afterwards.
+  if (isDisabled(u)) {
+    if (u.atkPhase === ATK_WINDUP) u.cd = 0;
+    u.atkPhase = ATK_NONE;
+    u.castT = 0;
+    clearPath(u);
+    u.anim = 'stun';
+    u.animT = u.anim === animBefore ? u.animT + dt : 0;
+    return;
+  }
+  // A cast is only in progress while it is still the current order.
+  if (u.castT > 0 && u.orders[0]?.t !== 'cast') u.castT = 0;
+
   // Idle, attack-moving and lane-walking units pick fights with enemies that come close.
   const first = u.orders[0];
   if (atk && (!first || first.t === 'attackMove' || first.t === 'lane')) {
@@ -45,6 +61,10 @@ function updateUnit(ctx: Ctx, u: Unit): void {
     }
     if (o.t === 'lane') {
       walkLane(ctx, u, o);
+      break;
+    }
+    if (o.t === 'cast') {
+      if (castOrder(ctx, u, o)) continue; // done or impossible: on to the next order
       break;
     }
     if (!atk) {
@@ -78,7 +98,7 @@ function updateUnit(ctx: Ctx, u: Unit): void {
   }
   if (atk) runAttack(ctx, u, atk);
 
-  u.anim = u.atkPhase !== ATK_NONE ? 'attack' : ctx.moved.has(u.id) ? 'move' : 'idle';
+  u.anim = u.castT > 0 ? 'cast' : u.atkPhase !== ATK_NONE ? 'attack' : ctx.moved.has(u.id) ? 'move' : 'idle';
   u.animT = u.anim === animBefore ? u.animT + dt : 0;
 }
 
@@ -152,12 +172,43 @@ function runAttack(ctx: Ctx, u: Unit, a: AttackDef): void {
   if (t && edgeDist(u, t) <= a.range + RANGE_GRACE) {
     if (a.projectileSpeed) {
       const id = ctx.state.nextId++;
-      ctx.state.projectiles.push({ id, src: u.id, team: u.team, owner: u.owner, target: t.id, x: u.x, z: u.z, tx: t.x, tz: t.z, speed: a.projectileSpeed, damage: a.damage, kind: a.kind });
+      ctx.state.projectiles.push({ id, src: u.id, team: u.team, owner: u.owner, target: t.id, x: u.x, z: u.z, tx: t.x, tz: t.z, speed: a.projectileSpeed, damage: attackDamage(u), kind: a.kind });
       ctx.events.push({ t: 'launch', src: u.id, proj: id });
     } else {
-      dealDamage(ctx, u, t, a.damage, a.kind);
+      dealDamage(ctx, u, t, attackDamage(u), a.kind);
     }
   }
   u.atkPhase = ATK_BACKSWING;
   u.atkT = a.backswing;
+}
+
+/**
+ * Carry out a cast order: walk into range, face the target, wait out the cast
+ * point, then fire. Returns true once the order is finished (cast, or no
+ * longer possible) and has been removed.
+ */
+function castOrder(ctx: Ctx, u: Unit, o: Extract<Order, { t: 'cast' }>): boolean {
+  const aim = castAim(ctx, u, o);
+  if (!aim) {
+    u.castT = 0;
+    nextOrder(u);
+    return true;
+  }
+  if (u.castT <= 0 && !aim.inRange) {
+    moveToward(ctx, u, aim.x, aim.z, CHASE);
+    return false;
+  }
+  clearPath(u);
+  const self = aim.x === u.x && aim.z === u.z;
+  const off = self ? 0 : turnToward(u, facingTo(u, aim.x, aim.z), ctx.dt);
+  if (u.castT <= 0) {
+    if (off > ATTACK_ARC) return false; // still turning
+    u.castT = Math.max(ctx.dt, castPoint(ctx, u, o.slot));
+  }
+  u.castT -= ctx.dt;
+  if (u.castT > 1e-9) return false;
+  u.castT = 0;
+  fireCast(ctx, u, o);
+  nextOrder(u);
+  return true;
 }

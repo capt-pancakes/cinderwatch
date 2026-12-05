@@ -1,9 +1,9 @@
 // The backend: a fixed-tick simulation. See docs/PLAN.md, section 2.
 //
-// One tick: apply commands -> units act (orders, movement, attacks) ->
-// projectiles fly -> units push apart -> the dead are removed.
+// One tick: apply commands -> auras -> units act (orders, movement, attacks,
+// casts) -> buffs (burns, throws, expiry) -> delayed spells land ->
+// projectiles fly -> units push apart -> regeneration -> the dead are removed.
 
-import { unitDef } from '../shared/data/units';
 import type { MapSpec } from '../shared/map/spec';
 import type { CommandEnvelope, PlayerId, SimEvent, Snapshot, Team } from '../shared/protocol';
 import { TICK } from '../shared/protocol';
@@ -14,7 +14,10 @@ import { applyCommand } from './systems/commands';
 import { separate, updateProjectiles } from './systems/physics';
 import { updateUnits } from './systems/units';
 import { buildIndex } from './spatial';
-import { computeInvulnerable, regen, removeDead, spawnUnit, type UnitSpawn } from './units';
+import { auras, freshAbilities, landEffects, tickHeroes } from './abilities';
+import { updateBuffs } from './buffs';
+import { maxHp, maxMana } from './stats';
+import { computeInvulnerable, expireSummons, regen, removeDead, spawnUnit, type UnitSpawn } from './units';
 import { respawnHeroes, spawnHero, spawnWaves } from './waves';
 import { buildWorld, type Ctx, type World } from './world';
 
@@ -60,7 +63,9 @@ export function createSim(config: SimConfig): Sim {
     projectiles: [],
     players: (config.players ?? [{ id: 0, team: 0 }]).map((p) => ({
       id: p.id, team: p.team, heroKind: p.hero ?? null, hero: null, respawnAt: null, gold: 0, lastHits: 0,
+      xp: 0, level: 1, points: p.hero ? 1 : 0, abilities: p.hero ? freshAbilities(p.hero) : [],
     })),
+    effects: [],
     winner: null,
   };
   // Spawn events before tick 1 aren't reported: the first snapshot shows the units.
@@ -91,10 +96,11 @@ function wrap(state: State, world: World): Sim {
     // Fresh objects, so the frontend can never reach into backend state.
     units: state.units.map((u) => ({
       id: u.id, kind: u.kind, team: u.team, owner: u.owner, x: u.x, z: u.z, facing: u.facing,
-      hp: u.hp, hpMax: unitDef(u.kind).hp, anim: u.anim, animT: u.animT, invulnerable: invulnerable.has(u.id),
+      hp: u.hp, hpMax: maxHp(u), anim: u.anim, animT: u.animT, invulnerable: invulnerable.has(u.id),
+      mana: u.mana, manaMax: maxMana(u), level: u.level, buffs: u.buffs.map((b) => b.key),
     })),
     projectiles: state.projectiles.map((p) => ({ id: p.id, src: p.src, target: p.target, x: p.x, z: p.z })),
-    players: state.players.map((p) => ({ ...p })),
+    players: state.players.map((p) => ({ ...p, abilities: p.abilities.map((a) => ({ ...a })) })),
   });
 
   return {
@@ -107,10 +113,15 @@ function wrap(state: State, world: World): Sim {
         for (const env of commands) applyCommand(ctx, env);
         spawnWaves(ctx);
         respawnHeroes(ctx);
+        auras(ctx);
         updateUnits(ctx);
+        updateBuffs(ctx);
+        landEffects(ctx);
         updateProjectiles(ctx);
         separate(ctx);
         regen(ctx);
+        tickHeroes(ctx);
+        expireSummons(ctx);
         removeDead(state);
         invulnerable = computeInvulnerable(state);
         state.tick++;

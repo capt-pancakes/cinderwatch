@@ -165,8 +165,9 @@ describe('heroes', () => {
     (sim.state.units.find((u) => u.id === first) as Unit).dead = true;
     sim.step();
     expect(p.hero).toBeNull();
-    expect(p.respawnAt).toBe(sim.state.tick - 1 + RULES.respawn * TICK_RATE);
-    steps(sim, RULES.respawn * TICK_RATE);
+    const wait = Math.round((RULES.respawn + RULES.respawnPerLevel * p.level) * TICK_RATE);
+    expect(p.respawnAt).toBe(sim.state.tick - 1 + wait);
+    steps(sim, wait);
     expect(p.hero).not.toBeNull();
     expect(p.hero).not.toBe(first);
     const h = sim.state.units.find((u) => u.id === p.hero)!;

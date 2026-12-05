@@ -8,6 +8,7 @@ import { lineOfSight } from '../../shared/map/grid';
 import { unitDef } from '../../shared/data/units';
 import { findPath } from '../nav';
 import type { Unit } from '../state';
+import { moveSpeed } from '../stats';
 import type { Ctx } from '../world';
 
 /** Turn further than this from the way you want to go and you stop to turn first. */
@@ -41,7 +42,7 @@ export interface MoveOpts {
  * path runs out (goal blocked or unreachable), or when stuck in a crowd near the goal.
  */
 export function moveToward(ctx: Ctx, u: Unit, x: number, z: number, o: MoveOpts): 'arrived' | 'moving' {
-  const { grid } = ctx.world, def = unitDef(u.kind), dt = ctx.dt;
+  const { grid } = ctx.world, speed = moveSpeed(u), dt = ctx.dt;
   const dist0 = Math.hypot(x - u.x, z - u.z);
   if (dist0 <= o.arrive) return 'arrived';
 
@@ -60,7 +61,7 @@ export function moveToward(ctx: Ctx, u: Unit, x: number, z: number, o: MoveOpts)
   const wx = path[u.pathI * 2]!, wz = path[u.pathI * 2 + 1]!;
   if (turnToward(u, facingTo(u, wx, wz), dt) > TURN_IN_PLACE) return 'moving';
 
-  let left = def.speed * dt;
+  let left = speed * dt;
   while (left > 0 && u.pathI * 2 < path.length) {
     const px = path[u.pathI * 2]!, pz = path[u.pathI * 2 + 1]!;
     const dx = px - u.x, dz = pz - u.z, seg = Math.hypot(dx, dz);
@@ -80,7 +81,7 @@ export function moveToward(ctx: Ctx, u: Unit, x: number, z: number, o: MoveOpts)
   // Crowds: if we are barely getting anywhere, accept "close enough" near the
   // goal, and plan a fresh route if we are stuck further away.
   const dist1 = Math.hypot(x - u.x, z - u.z);
-  if (dist0 - dist1 < def.speed * dt * 0.3) u.stuckT += dt;
+  if (dist0 - dist1 < speed * dt * 0.3) u.stuckT += dt;
   else u.stuckT = Math.max(0, u.stuckT - dt);
   if (u.stuckT > 0.6 && dist1 < 1.5) {
     clearPath(u);

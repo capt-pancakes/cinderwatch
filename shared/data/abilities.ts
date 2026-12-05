@@ -1,0 +1,114 @@
+// Ability data. Shared so the frontend can show costs, ranges and tooltips
+// without asking the backend. What each ability does is in sim/abilities.ts.
+//
+// Per-level numbers are arrays indexed by ability level - 1. Basic abilities
+// have 4 levels, ultimates 3.
+
+export type Targeting =
+  /** Cast at once, on yourself or around you. */
+  | 'none'
+  /** An enemy unit. */
+  | 'unit'
+  /** A spot on the ground. */
+  | 'point'
+  /** Always on once learned: can't be cast. */
+  | 'passive';
+
+export interface AbilityDef {
+  name: string;
+  targeting: Targeting;
+  /** Ultimates are learned at hero levels 6, 9 and 12. */
+  ult?: boolean;
+  /** How far away a target or point may be (centre to edge for units, centre to point for points). */
+  range: number;
+  /** Area of effect, for indicators. */
+  radius?: number;
+  /** Seconds from starting the cast to the effect. Another order in this time cancels it, free. */
+  castPoint: number;
+  cooldown: readonly number[];
+  mana: readonly number[];
+  /** Ability-specific numbers, per level. */
+  values: Readonly<Record<string, readonly number[]>>;
+  /** For the tooltip. `{name}` is replaced with values[name] at the current level. */
+  text: string;
+}
+
+export const ABILITIES = {
+  // ---------------------------------------------------------------- Warden
+  shieldBash: {
+    name: 'Shield Bash', targeting: 'unit', range: 1.2, castPoint: 0.25,
+    cooldown: [10, 9, 8, 7], mana: [70, 75, 80, 85],
+    values: { damage: [60, 100, 140, 180], stun: [1.0, 1.25, 1.5, 1.75] },
+    text: 'Slams an enemy with the shield for {damage} damage, stunning it for {stun} s.',
+  },
+  rally: {
+    name: 'Rally', targeting: 'none', range: 0, radius: 6, castPoint: 0.2,
+    cooldown: [18, 16, 14, 12], mana: [80, 90, 100, 110],
+    values: { shield: [70, 120, 170, 220], duration: [6, 6, 6, 6] },
+    text: 'Shields you and allies within reach. Each shield soaks {shield} damage for {duration} s.',
+  },
+  bulwark: {
+    name: 'Bulwark Aura', targeting: 'passive', range: 0, radius: 7, castPoint: 0,
+    cooldown: [0, 0, 0, 0], mana: [0, 0, 0, 0],
+    values: { armor: [2, 3, 4, 5] },
+    text: 'Allies near you have {armor} more armor.',
+  },
+  charge: {
+    name: 'Charge', targeting: 'point', ult: true, range: 9, radius: 1.3, castPoint: 0.3,
+    cooldown: [60, 50, 40], mana: [100, 125, 150],
+    values: { damage: [120, 190, 260], speed: [16, 16, 16], knock: [3, 3.5, 4], stun: [0.6, 0.8, 1.0] },
+    text: 'Charges to a spot, hitting enemies in the way for {damage} damage, throwing them aside and stunning them for {stun} s.',
+  },
+
+  // ----------------------------------------------------------- Stormcaller
+  chainLightning: {
+    name: 'Chain Lightning', targeting: 'unit', range: 7, radius: 4, castPoint: 0.35,
+    cooldown: [9, 8, 7, 6], mana: [90, 100, 110, 120],
+    values: { damage: [80, 110, 140, 170], jumps: [3, 4, 5, 6], slow: [0.3, 0.3, 0.35, 0.35], slowTime: [1.5, 1.75, 2, 2.25] },
+    text: 'Lightning hits an enemy for {damage} damage and jumps to {jumps} more nearby, slowing each by {slow} for {slowTime} s.',
+  },
+  firebomb: {
+    name: 'Firebomb', targeting: 'point', range: 8, radius: 2.2, castPoint: 0.3,
+    cooldown: [12, 11, 10, 9], mana: [100, 110, 120, 130],
+    values: { damage: [50, 80, 110, 140], burn: [15, 25, 35, 45], burnTime: [3, 3, 3, 3], delay: [0.7, 0.7, 0.7, 0.7] },
+    text: 'Lobs a shell that bursts for {damage} damage and sets enemies burning for {burn} per second for {burnTime} s.',
+  },
+  callGuard: {
+    name: 'Call the Guard', targeting: 'point', range: 5, castPoint: 0.4,
+    cooldown: [30, 28, 26, 24], mana: [110, 120, 130, 140],
+    values: { count: [1, 2, 2, 3], duration: [25, 25, 30, 30] },
+    text: 'Calls {count} guards to the spot. They fight for {duration} s.',
+  },
+  cinderfall: {
+    name: 'Cinderfall', targeting: 'point', ult: true, range: 10, radius: 3.2, castPoint: 0.5,
+    cooldown: [70, 60, 50], mana: [150, 200, 250],
+    values: { damage: [220, 330, 440], delay: [1.2, 1.2, 1.2], knock: [2.5, 3, 3.5] },
+    text: 'After {delay} s, fire falls on the spot for {damage} damage, hurling enemies outward.',
+  },
+} as const satisfies Record<string, AbilityDef>;
+
+export type AbilityKey = keyof typeof ABILITIES;
+
+export function abilityDef(key: string): AbilityDef {
+  const d = (ABILITIES as Record<string, AbilityDef>)[key];
+  if (!d) throw new Error(`unknown ability "${key}"`);
+  return d;
+}
+
+/** A per-level number, clamped to the levels that exist. `level` is 1-based. */
+export function atLevel(values: readonly number[], level: number): number {
+  return values[Math.max(0, Math.min(values.length - 1, level - 1))]!;
+}
+
+export const maxAbilityLevel = (def: AbilityDef): number => def.cooldown.length;
+
+/** Tooltip text with the numbers for `level` filled in. */
+export function abilityText(key: string, level: number): string {
+  const def = abilityDef(key);
+  return def.text.replace(/\{(\w+)\}/g, (_, k: string) => {
+    const v = def.values[k];
+    if (!v) return `{${k}}`;
+    const n = atLevel(v, Math.max(1, level));
+    return k === 'slow' ? `${Math.round(n * 100)}%` : String(n);
+  });
+}

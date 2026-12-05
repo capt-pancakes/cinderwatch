@@ -1,11 +1,12 @@
 // Creating, finding, damaging and removing units.
 
-import { RULES } from '../shared/data/rules';
+import { levelForXp, RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
-import type { DamageKind, EntityId, PlayerId, SimEvent, Team } from '../shared/protocol';
+import type { DamageKind, EntityId, PlayerId, PlayerState, SimEvent, Team } from '../shared/protocol';
 import { TICK_RATE } from '../shared/protocol';
 import { forNear } from './spatial';
 import { ATK_NONE, type Order, type State, type Unit } from './state';
+import { armor, hpRegen, maxHp, maxMana } from './stats';
 import type { Ctx } from './world';
 
 export interface UnitSpawn {
@@ -21,6 +22,7 @@ export interface UnitSpawn {
 
 export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit {
   const def = unitDef(s.kind);
+  const player = def.hero && s.owner != null ? state.players.find((pl) => pl.id === s.owner) : undefined;
   const u: Unit = {
     id: state.nextId++,
     kind: s.kind,
@@ -31,6 +33,11 @@ export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit 
     z: s.z,
     facing: s.facing ?? 0,
     hp: def.hp,
+    level: def.hero ? (player?.level ?? 1) : 0,
+    mana: 0,
+    buffs: [],
+    castT: 0,
+    expiresAt: null,
     orders: s.orders ?? [],
     path: null,
     pathI: 0,
@@ -45,6 +52,8 @@ export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit 
     animT: 0,
     dead: false,
   };
+  u.hp = maxHp(u);
+  u.mana = maxMana(u);
   // ids only grow, so pushing keeps the array in id order.
   state.units.push(u);
   if (def.category === 'hero' && u.owner !== null) {
@@ -93,30 +102,79 @@ export interface Attacker {
   owner: PlayerId | null;
 }
 
-export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind: DamageKind): void {
+/**
+ * Damage `dst`. Physical damage is reduced by armor; a shield soaks what it
+ * can first. `over`: a tick of damage over time (reported as such, so the
+ * frontend doesn't play a blow for it).
+ */
+export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind: DamageKind, over = false): void {
   if (dst.dead || ctx.invulnerable.has(dst.id)) return;
-  const amount = kind === 'physical' ? raw * armorMultiplier(unitDef(dst.kind).armor) : raw;
+  let amount = kind === 'physical' ? raw * armorMultiplier(armor(dst)) : raw;
+  let absorbed = 0;
+  const shield = dst.buffs.find((b) => b.key === 'shield');
+  if (shield) {
+    absorbed = Math.min(shield.value, amount);
+    shield.value -= absorbed;
+    amount -= absorbed;
+    if (shield.value <= 1e-9) {
+      dst.buffs.splice(dst.buffs.indexOf(shield), 1);
+      ctx.events.push({ t: 'buff', dst: dst.id, buff: 'shield', on: false });
+    }
+  }
   dst.hp -= amount;
-  ctx.events.push({ t: 'hit', src: src.id, dst: dst.id, amount, kind });
+  ctx.events.push({ t: 'hit', src: src.id, dst: dst.id, amount, kind, ...(over ? { over } : {}), ...(absorbed ? { absorbed } : {}) });
   if (dst.hp > 0) return;
 
   dst.hp = 0;
   dst.dead = true;
   dst.anim = 'dead';
   const def = unitDef(dst.kind);
-  ctx.events.push({ t: 'death', id: dst.id, killer: src.id, bounty: def.bounty });
+  const bounty = def.category === 'hero' ? def.bounty + dst.level * 10 : def.bounty;
+  ctx.events.push({ t: 'death', id: dst.id, killer: src.id, bounty });
 
   // Last hit: the killer's player gets the bounty (never for killing your own side).
   const p = src.owner === null ? undefined : ctx.state.players.find((pl) => pl.id === src.owner);
-  if (p && p.team !== dst.team && def.bounty > 0) {
-    p.gold += def.bounty;
+  if (p && p.team !== dst.team && bounty > 0) {
+    p.gold += bounty;
     p.lastHits++;
-    ctx.events.push({ t: 'gold', player: p.id, amount: def.bounty, x: dst.x, z: dst.z });
+    ctx.events.push({ t: 'gold', player: p.id, amount: bounty, x: dst.x, z: dst.z });
   }
+  shareXp(ctx, dst);
   if (dst.kind === 'core' && ctx.state.winner === null) {
     const winner = (1 - dst.team) as Team;
     ctx.state.winner = winner;
     ctx.events.push({ t: 'victory', team: winner });
+  }
+}
+
+/** Experience for a death, split between the enemy heroes close enough to see it. */
+function shareXp(ctx: Ctx, dead: Unit): void {
+  const def = unitDef(dead.kind);
+  const xp = def.category === 'hero' ? def.xp + dead.level * 40 : def.xp;
+  if (xp <= 0) return;
+  const near = ctx.state.players.filter((p) => {
+    if (p.team === dead.team || p.hero === null) return false;
+    const h = findLive(ctx.state, p.hero);
+    return !!h && Math.hypot(h.x - dead.x, h.z - dead.z) <= RULES.xpRange;
+  });
+  for (const p of near) addXp(ctx, p, xp / near.length);
+}
+
+/** Give a player's hero experience, levelling it up as far as that goes. */
+export function addXp(ctx: Ctx, p: PlayerState, amount: number): void {
+  p.xp += amount;
+  const lvl = levelForXp(p.xp);
+  if (lvl <= p.level) return;
+  p.points += lvl - p.level;
+  p.level = lvl;
+  const h = p.hero === null ? undefined : findLive(ctx.state, p.hero);
+  if (h) {
+    // Gains in maximum health and mana come with the level.
+    const hp0 = maxHp(h), mp0 = maxMana(h);
+    h.level = lvl;
+    h.hp += maxHp(h) - hp0;
+    h.mana += maxMana(h) - mp0;
+    ctx.events.push({ t: 'level', id: h.id, level: lvl });
   }
 }
 
@@ -171,10 +229,14 @@ export function regen(ctx: Ctx): void {
     if (u.dead) continue;
     const def = unitDef(u.kind);
     if (def.category === 'structure') continue;
-    let heal = def.regen;
+    const hpMax = maxHp(u);
+    let heal = hpRegen(u);
     const core = cores.find((c) => c.team === u.team);
-    if (core && Math.hypot(u.x - core.x, u.z - core.z) <= RULES.fountainRadius) heal += def.hp * RULES.fountainHeal;
-    u.hp = Math.min(def.hp, u.hp + heal * ctx.dt);
+    if (core && Math.hypot(u.x - core.x, u.z - core.z) <= RULES.fountainRadius) {
+      heal += hpMax * RULES.fountainHeal;
+      u.mana = Math.min(maxMana(u), u.mana + maxMana(u) * RULES.fountainHeal * ctx.dt);
+    }
+    u.hp = Math.min(hpMax, u.hp + heal * ctx.dt);
   }
 }
 
@@ -184,8 +246,19 @@ export function removeDead(state: State): void {
   for (const p of state.players) {
     if (p.hero !== null && findUnit(state, p.hero)?.dead) {
       p.hero = null;
-      p.respawnAt = state.tick + Math.round(RULES.respawn * TICK_RATE);
+      p.respawnAt = state.tick + Math.round((RULES.respawn + RULES.respawnPerLevel * p.level) * TICK_RATE);
     }
   }
   state.units = state.units.filter((u) => !u.dead);
+}
+
+/** Summons whose time is up fall apart (no killer, no bounty). */
+export function expireSummons(ctx: Ctx): void {
+  for (const u of ctx.state.units) {
+    if (u.dead || u.expiresAt === null || ctx.state.tick < u.expiresAt) continue;
+    u.dead = true;
+    u.hp = 0;
+    u.anim = 'dead';
+    ctx.events.push({ t: 'death', id: u.id });
+  }
 }

@@ -20,6 +20,17 @@ export interface AttackDef {
 
 export type UnitCategory = 'hero' | 'creep' | 'structure';
 
+/** What a hero gains per level after the first, and what it can do. */
+export interface HeroDef {
+  mana: number;
+  manaRegen: number;
+  growth: { hp: number; regen: number; mana: number; manaRegen: number; damage: number; armor: number };
+  /** Slots Q, W, E, R. The last is the ultimate. */
+  abilities: readonly [string, string, string, string];
+  /** One line for the hero picker. */
+  blurb: string;
+}
+
 export interface UnitDef {
   name: string;
   category: UnitCategory;
@@ -38,32 +49,58 @@ export interface UnitDef {
   attack?: AttackDef;
   /** Gold for the player whose unit lands the killing blow. */
   bounty: number;
+  /** Experience shared by enemy heroes nearby when it dies. */
+  xp: number;
+  hero?: HeroDef;
 }
 
 export const UNITS = {
   warden: {
     name: 'Warden', category: 'hero',
-    hp: 620, regen: 1.5, armor: 3, speed: 3.2, turnRate: 12, radius: 0.4, acquireRange: 5, bounty: 200,
+    hp: 620, regen: 1.5, armor: 3, speed: 3.2, turnRate: 12, radius: 0.4, acquireRange: 5, bounty: 200, xp: 100,
     attack: { damage: 52, kind: 'physical', range: 0.7, windup: 0.3, backswing: 0.35, interval: 1.1 },
+    hero: {
+      mana: 260, manaRegen: 1.0,
+      growth: { hp: 70, regen: 0.2, mana: 20, manaRegen: 0.08, damage: 3, armor: 0.4 },
+      abilities: ['shieldBash', 'rally', 'bulwark', 'charge'],
+      blurb: 'A shield-knight. Stuns, shields the lane, and charges through the line.',
+    },
+  },
+  stormcaller: {
+    name: 'Stormcaller', category: 'hero',
+    hp: 480, regen: 1.0, armor: 1, speed: 3.0, turnRate: 12, radius: 0.38, acquireRange: 6, bounty: 200, xp: 100,
+    attack: { damage: 40, kind: 'physical', range: 5.5, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 14 },
+    hero: {
+      mana: 380, manaRegen: 1.6,
+      growth: { hp: 45, regen: 0.1, mana: 32, manaRegen: 0.12, damage: 2.5, armor: 0.25 },
+      abilities: ['chainLightning', 'firebomb', 'callGuard', 'cinderfall'],
+      blurb: 'A battle-mage from the storm spires. Lightning, fire, and guards on call.',
+    },
   },
   footman: {
     name: 'Footman', category: 'creep',
-    hp: 220, regen: 0, armor: 2, speed: 2.4, turnRate: 8, radius: 0.32, acquireRange: 5, bounty: 40,
+    hp: 220, regen: 0, armor: 2, speed: 2.4, turnRate: 8, radius: 0.32, acquireRange: 5, bounty: 40, xp: 45,
     attack: { damage: 14, kind: 'physical', range: 0.5, windup: 0.4, backswing: 0.4, interval: 1.0 },
+  },
+  /** Summoned by Call the Guard. Worth little: killing summons shouldn't pay like a wave. */
+  guard: {
+    name: 'Guard', category: 'creep',
+    hp: 260, regen: 0, armor: 3, speed: 2.8, turnRate: 8, radius: 0.32, acquireRange: 5, bounty: 15, xp: 15,
+    attack: { damage: 18, kind: 'physical', range: 0.5, windup: 0.35, backswing: 0.35, interval: 1.0 },
   },
   archer: {
     name: 'Archer', category: 'creep',
-    hp: 150, regen: 0, armor: 0, speed: 2.4, turnRate: 8, radius: 0.3, acquireRange: 6, bounty: 45,
+    hp: 150, regen: 0, armor: 0, speed: 2.4, turnRate: 8, radius: 0.3, acquireRange: 6, bounty: 45, xp: 50,
     attack: { damage: 16, kind: 'physical', range: 5, windup: 0.5, backswing: 0.3, interval: 1.0, projectileSpeed: 12 },
   },
   tower: {
     name: 'Tower', category: 'structure',
-    hp: 1300, regen: 0, armor: 5, speed: 0, turnRate: 1000, radius: 1.1, acquireRange: 7, bounty: 150,
+    hp: 1300, regen: 0, armor: 5, speed: 0, turnRate: 1000, radius: 1.1, acquireRange: 7, bounty: 150, xp: 150,
     attack: { damage: 70, kind: 'physical', range: 7, windup: 0.2, backswing: 0.2, interval: 1.0, projectileSpeed: 16 },
   },
   core: {
     name: 'Core', category: 'structure',
-    hp: 2200, regen: 0, armor: 8, speed: 0, turnRate: 0, radius: 2.0, acquireRange: 0, bounty: 0,
+    hp: 2200, regen: 0, armor: 8, speed: 0, turnRate: 0, radius: 2.0, acquireRange: 0, bounty: 0, xp: 0,
   },
 } satisfies Record<string, UnitDef>;
 
