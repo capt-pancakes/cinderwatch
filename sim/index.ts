@@ -5,12 +5,14 @@
 // projectiles fly -> units push apart -> regeneration -> the dead are removed.
 
 import type { MapSpec } from '../shared/map/spec';
-import type { CommandEnvelope, PlayerId, SimEvent, Snapshot, Team } from '../shared/protocol';
+import type { CommandEnvelope, EntityId, PlayerId, SimEvent, Snapshot, Team } from '../shared/protocol';
 import { TICK } from '../shared/protocol';
 import { rngCreate } from '../shared/rng';
 import type { BotLevel } from '../shared/data/bots';
 import { MAX_LEVEL, RULES } from '../shared/data/rules';
 import { hashState } from './hash';
+import { computeVision, isSeen } from './vision';
+import { canSee } from '../shared/vision';
 import { STATE_VERSION, type State } from './state';
 import { applyCommand } from './systems/commands';
 import { separate, updateProjectiles } from './systems/physics';
@@ -41,6 +43,11 @@ export interface SimConfig {
    * players' heroes. A hero owned by a player becomes that player's hero.
    */
   units?: UnitSpawn[];
+  /**
+   * Whose eyes the snapshots and events are for: units this team can't see
+   * are left out, and the snapshot carries its fog. Absent: everything.
+   */
+  viewer?: Team;
 }
 
 export interface StepResult {
@@ -76,6 +83,7 @@ export function createSim(config: SimConfig): Sim {
     effects: [],
     bots: (config.players ?? []).filter((p) => p.bot).map((p) => newBot(config.seed, p.id, p.bot!, Math.floor(config.map.lanes.length / 2))),
     winner: null,
+    ...(config.viewer === undefined ? {} : { viewer: config.viewer }),
   };
   // Spawn events before tick 1 aren't reported: the first snapshot shows the units.
   const world = buildWorld(state.map);
@@ -92,7 +100,7 @@ function startLevel(want: number, hero: boolean): { xp: number; level: number; p
 }
 
 function makeCtx(state: State, world: World): Ctx {
-  return { state, world, events: [], dt: TICK, moved: new Set(), index: buildIndex(state.units), invulnerable: computeInvulnerable(state) };
+  return { state, world, events: [], dt: TICK, moved: new Set(), index: buildIndex(state.units), invulnerable: computeInvulnerable(state), vision: computeVision(state) };
 }
 
 export function restoreSim(json: string): Sim {
@@ -104,23 +112,48 @@ export function restoreSim(json: string): Sim {
 function wrap(state: State, world: World): Sim {
 
   let invulnerable = computeInvulnerable(state);
+  let vision = computeVision(state);
+  const viewer = state.viewer;
+  /** Units in the latest snapshot: events about them still reach the viewer, even the one that kills them. */
+  let shown = new Set<EntityId>();
   const castingKey = (u: State['units'][number]): string | null => {
     const o = u.orders[0];
     if (u.castT <= 0 || o?.t !== 'cast') return null;
     return state.players.find((p) => p.hero === u.id)?.abilities[o.slot]?.key ?? null;
   };
+  const visible = (u: State['units'][number]): boolean => viewer === undefined || isSeen(vision, viewer, u);
   const snapshot = (): Snapshot => ({
     tick: state.tick,
     winner: state.winner,
     // Fresh objects, so the frontend can never reach into backend state.
-    units: state.units.map((u) => ({
+    units: state.units.filter(visible).map((u) => ({
       id: u.id, kind: u.kind, team: u.team, owner: u.owner, x: u.x, z: u.z, facing: u.facing,
       hp: u.hp, hpMax: maxHp(u), anim: u.anim, animT: u.animT, invulnerable: invulnerable.has(u.id),
       mana: u.mana, manaMax: maxMana(u), level: u.level, buffs: u.buffs.map((b) => b.key), casting: castingKey(u),
     })),
-    projectiles: state.projectiles.map((p) => ({ id: p.id, src: p.src, target: p.target, x: p.x, z: p.z })),
+    projectiles: state.projectiles
+      .filter((p) => viewer === undefined || p.team === viewer || canSee(vision[viewer]!, p.x, p.z))
+      .map((p) => ({ id: p.id, src: p.src, target: p.target, x: p.x, z: p.z })),
     players: state.players.map((p) => ({ ...p, abilities: p.abilities.map((a) => ({ ...a })) })),
+    ...(viewer === undefined ? {} : { fog: { ...vision[viewer]!, data: vision[viewer]!.data.slice() } }),
   });
+  /** Whether the viewer should hear of an event: it involves something it can see (or saw last tick). */
+  const relevant = (e: SimEvent, now: Set<EntityId>): boolean => {
+    if (viewer === undefined) return true;
+    const known = (id: EntityId | undefined) => id !== undefined && (now.has(id) || shown.has(id));
+    const at = (x: number, z: number) => canSee(vision[viewer]!, x, z);
+    switch (e.t) {
+      case 'spawn': case 'level': return known(e.id);
+      case 'death': return known(e.id);
+      case 'attack': case 'hit': return known(e.src) || known(e.dst);
+      case 'launch': return known(e.src);
+      case 'buff': return known(e.dst);
+      case 'cast': return known(e.src) || at(e.x, e.z);
+      case 'impact': return known(e.src) || at(e.x, e.z) || !!e.ids?.some(known);
+      case 'gold': return state.players.find((p) => p.id === e.player)?.team === viewer;
+      case 'rejected': case 'victory': return true;
+    }
+  };
 
   return {
     state,
@@ -147,9 +180,15 @@ function wrap(state: State, world: World): Sim {
         expireSummons(ctx);
         removeDead(state);
         invulnerable = computeInvulnerable(state);
+        vision = computeVision(state);
         state.tick++;
       }
-      return { snap: snapshot(), events: ctx.events };
+      const snap = snapshot();
+      if (viewer === undefined) return { snap, events: ctx.events };
+      const now = new Set(snap.units.map((u) => u.id));
+      const events = ctx.events.filter((e) => relevant(e, now));
+      shown = now;
+      return { snap, events };
     },
     snapshot,
     serialize: () => JSON.stringify(state),

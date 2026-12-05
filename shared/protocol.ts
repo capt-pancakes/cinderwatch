@@ -143,4 +143,19 @@ export interface Snapshot {
   players: PlayerState[];
   /** Set once a core falls. The match is over and the backend stops. */
   winner: Team | null;
+  /**
+   * The viewer's fog of war, when the snapshot is for one team: 1 where it
+   * can see. Units it can't see are left out of `units` and `projectiles`.
+   */
+  fog?: FogState;
+}
+
+export interface FogState {
+  /** Cells across and down, from the world position (x0, z0), each `cell` units wide. */
+  w: number;
+  h: number;
+  x0: number;
+  z0: number;
+  cell: number;
+  data: Uint8Array;
 }

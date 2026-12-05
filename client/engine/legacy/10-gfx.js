@@ -122,22 +122,24 @@ const SH = {
   uSky: { value: new THREE.Color(0.012, 0.022, 0.045) }, uWind: { value: 1 },
   uCover: { value: new THREE.Vector4(0, 0.55, 0.3, 0.5) }, uCoverCol: { value: new THREE.Vector3(1, 1, 1) }, uCoverP: { value: new THREE.Vector4(0.7, 0.6, 0.0, 0.0) },
   uWat: { value: new THREE.Vector4(0, 1, 1, 0) }, uWatA: { value: new THREE.Vector3(0.012, 0.02, 0.03) }, uWatB: { value: new THREE.Vector3(0.3, 0.4, 0.5) },
+  // Fog of war (MOBA): a world-space texture, 1 where the player can see. uFogP = (x0, z0, 1 / size, darkness); size 0 turns it off.
+  uFog: { value: (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })() }, uFogP: { value: new THREE.Vector4(0, 0, 0, 1) },
 };
 
 function litMaterial(kind, params = {}) {
   const mat = new THREE.MeshStandardMaterial(Object.assign({ vertexColors: kind !== 'water', roughness: 1, metalness: 0 }, params));
-  const inst = kind === 'inst', water = kind === 'water', world = !inst && !water;
+  const inst = kind === 'inst', water = kind === 'water', world = !inst && !water, fog = !inst;
   mat.customProgramCacheKey = () => 'cw-' + kind;
   mat.onBeforeCompile = sh => {
     sh.uniforms.uTime = SH.uTime; sh.uniforms.uTexA = SH.uTexA; sh.uniforms.uTexH = SH.uTexH; sh.uniforms.uBump = SH.uBump; sh.uniforms.uSky = SH.uSky; sh.uniforms.uWind = SH.uWind;
-    sh.uniforms.uCover = SH.uCover; sh.uniforms.uCoverCol = SH.uCoverCol; sh.uniforms.uCoverP = SH.uCoverP; sh.uniforms.uWat = SH.uWat; sh.uniforms.uWatA = SH.uWatA; sh.uniforms.uWatB = SH.uWatB;
+    sh.uniforms.uCover = SH.uCover; sh.uniforms.uCoverCol = SH.uCoverCol; sh.uniforms.uCoverP = SH.uCoverP; sh.uniforms.uWat = SH.uWat; sh.uniforms.uWatA = SH.uWatA; sh.uniforms.uWatB = SH.uWatB; sh.uniforms.uFog = SH.uFog; sh.uniforms.uFogP = SH.uFogP;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec4 aSurf; varying vec4 vSurf; varying vec2 vTuv; uniform float uTime; uniform float uWind;
-${world ? 'varying vec3 vWpos;' : ''}
+${fog ? 'varying vec3 vWpos;' : ''}
 ${inst ? 'attribute float aFlash; varying float vFlash;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
-${world ? 'vWpos = (modelMatrix * vec4(transformed, 1.0)).xyz;' : ''}`)
+${fog ? 'vWpos = (modelMatrix * vec4(transformed, 1.0)).xyz;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vSurf = aSurf; vTuv = uv;
 ${inst ? 'vFlash = aFlash;' : ''}
@@ -151,8 +153,9 @@ ${world ? `if (aSurf.z > 0.0) {
 precision highp sampler2DArray;
 uniform sampler2DArray uTexA; uniform sampler2DArray uTexH; uniform float uBump; uniform float uTime; uniform vec3 uSky;
 uniform vec4 uCover; uniform vec3 uCoverCol; uniform vec4 uCoverP; uniform vec4 uWat; uniform vec3 uWatA; uniform vec3 uWatB;
+uniform sampler2D uFog; uniform vec4 uFogP;
 varying vec4 vSurf; varying vec2 vTuv;
-${world ? 'varying vec3 vWpos;' : ''}
+${fog ? 'varying vec3 vWpos;' : ''}
 ${inst ? 'varying float vFlash;' : ''}
 vec3 cwBump(vec3 P, vec3 N, float dBx, float dBy, float sc) {
   vec3 dPdx = dFdx(P), dPdy = dFdy(P);
@@ -225,6 +228,11 @@ totalEmissiveRadiance += diffuseColor.rgb * vSurf.w * 6.0;
 ${water ? 'if (uWat.x > 1.5 && uWat.x < 2.5) totalEmissiveRadiance += mix(vec3(0.7, 0.07, 0.008), vec3(1.45, 0.42, 0.05), wHeat * wHeat) * (1.0 - wMask) + vec3(0.1, 0.012, 0.0) * wMask * (0.3 + wn2);' : ''}
 ${inst ? 'totalEmissiveRadiance += vec3(1.0, 0.8, 0.55) * vFlash * 0.55;' : ''}`)
       .replace('#include <opaque_fragment>', `${water ? 'outgoingLight += uSky * (0.4 + 4.0 * pow(1.0 - clamp(normal.z, 0.0, 1.0), 2.0)) * (1.5 - 0.6 * min(vSurf.z, 1.0)) * (1.0 - wMask * 0.8);' : ''}
+${fog ? `if (uFogP.z > 0.0) {
+  float fogV = texture2D(uFog, (vWpos.xz - uFogP.xy) * uFogP.z).r;
+  float lum = dot(outgoingLight, vec3(0.3, 0.5, 0.2));
+  outgoingLight = mix(vec3(lum) * vec3(0.8, 0.9, 1.15), outgoingLight, fogV) * mix(uFogP.w, 1.0, fogV);
+}` : ''}
 #include <opaque_fragment>`);
   };
   return mat;

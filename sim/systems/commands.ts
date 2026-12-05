@@ -7,6 +7,7 @@ import { ATK_NONE, type Order } from '../state';
 import { abilityDef } from '../../shared/data/abilities';
 import { canLevel, castProblem, heroPlayer } from '../abilities';
 import { findLive } from '../units';
+import { seen } from '../vision';
 import type { Ctx } from '../world';
 import { clearPath } from './movement';
 
@@ -41,6 +42,7 @@ export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
       if (!t) return reject(`no target ${cmd.target}`);
       if (t.team === u.team) return reject('cannot attack an ally');
       if (ctx.invulnerable.has(t.id)) return reject('target is invulnerable');
+      if (!seen(ctx, u.team, t)) return reject('target is not visible');
       order = { t: 'attack', target: t.id, auto: false };
       queue = !!cmd.queue;
       break;

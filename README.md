@@ -4,7 +4,7 @@ A single-player MOBA, in progress, built on the renderer, models and sound of th
 
 The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The original tower defense is kept, still playable, in [`legacy/`](legacy/README.md).
 
-**Status: milestone M3 done, M4 under way: you can now play against a bot on the full map.** Pick the Warden or the Stormcaller and an easy, normal or hard bot opponent, then fight it out across three lanes, a river and a jungle. Creep waves come from both bases, each lane has two towers per side, and each side has a core. Neutral camps of wolves, spiders and golems fight back when attacked. There are last-hit and jungle gold, levels up to 12, and four abilities per hero. Everything is drawn with the Cinderwatch renderer. Destroy the enemy core. Fog of war and a minimap are next.
+**Status: milestone M3 done, M4 under way: you can now play against a bot on the full map.** Pick the Warden or the Stormcaller and an easy, normal or hard bot opponent, then fight it out across three lanes, a river and a jungle. Creep waves come from both bases, each lane has two towers per side, and each side has a core. Neutral camps of wolves, spiders and golems fight back when attacked. There are last-hit and jungle gold, levels up to 12, and four abilities per hero. You only see what your side's units can see; the rest is fog, and a minimap shows the whole map. Everything is drawn with the Cinderwatch renderer. Destroy the enemy core. 3v3 with bots is next.
 
 | Input | Action |
 | --- | --- |
@@ -16,6 +16,7 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | Space | Follow your hero again |
 | Mouse at the screen edge, or middle-drag | Look around |
 | Mouse wheel | Zoom |
+| Minimap: left-click or drag / right-click | Look there / send your hero there |
 | `Q` `W` `E` `R`, or click the ability bar | Use an ability; targeted ones then need a left-click on the map (right-click or Esc cancels) |
 | `L`, then `Q`/`W`/`E`/`R`, or Ctrl + key, or the `+` button | Spend a skill point |
 

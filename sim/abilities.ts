@@ -11,6 +11,7 @@ import { manaRegen, maxMana } from './stats';
 import { forNear } from './spatial';
 import type { Buff, Order, Unit } from './state';
 import { dealDamage, edgeDist, findLive, spawnUnit } from './units';
+import { seen } from './vision';
 import type { Ctx } from './world';
 
 type CastOrder = Extract<Order, { t: 'cast' }>;
@@ -51,6 +52,7 @@ export function castProblem(ctx: Ctx, u: Unit, slot: number, target: number): st
     const t = findLive(ctx.state, target);
     if (!t) return `no target ${target}`;
     if (t.team === u.team) return 'cannot target an ally';
+    if (!seen(ctx, u.team, t)) return 'target is not visible';
     if (unitDef(t.kind).category === 'structure') return 'cannot target a structure';
   }
   return null;

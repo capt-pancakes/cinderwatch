@@ -27,6 +27,8 @@ export interface State {
   /** The bot players' private state, in player order. See sim/bots.ts. */
   bots: BotState[];
   winner: Team | null;
+  /** Whose fog the snapshots respect (SimConfig.viewer); absent: no fog. */
+  viewer?: Team;
 }
 
 export const STATE_VERSION = 5;

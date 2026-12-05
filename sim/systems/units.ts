@@ -7,6 +7,8 @@ import { RULES } from '../../shared/data/rules';
 import { attackDamage, isDisabled, maxHp } from '../stats';
 import { acquireTarget, dealDamage, drawAggro, edgeDist, findLive } from '../units';
 import type { Ctx } from '../world';
+import { seen } from '../vision';
+import { NEUTRAL } from '../../shared/protocol';
 import { clearPath, facingTo, moveToward, turnToward } from './movement';
 
 /** Must face within this angle of the target to start an attack. */
@@ -30,6 +32,7 @@ function updateUnit(ctx: Ctx, u: Unit): void {
   const def = unitDef(u.kind), dt = ctx.dt, atk = def.attack;
   u.cd = Math.max(0, u.cd - dt);
   const animBefore = u.anim;
+  forgetLost(ctx, u);
 
   // Stunned, thrown or charging: no orders, and any swing or cast is lost.
   // The orders stay, and carry on afterwards.
@@ -113,6 +116,21 @@ function updateUnit(ctx: Ctx, u: Unit): void {
 
   u.anim = u.castT > 0 ? 'cast' : u.atkPhase !== ATK_NONE ? 'attack' : ctx.moved.has(u.id) ? 'move' : 'idle';
   u.animT = u.anim === animBefore ? u.animT + dt : 0;
+}
+
+/**
+ * The target of the current attack has slipped into the fog: give up on it.
+ * One the player chose is followed to where it was last seen. Checked every
+ * tick, even while stunned, so "last seen" is where it actually vanished.
+ * (Neutrals have no fog.)
+ */
+function forgetLost(ctx: Ctx, u: Unit): void {
+  const o = u.orders[0];
+  if (o?.t !== 'attack' || u.team === NEUTRAL) return;
+  const t = findLive(ctx.state, o.target);
+  if (!t || seen(ctx, u.team, t)) return;
+  nextOrder(u);
+  if (!o.auto && unitDef(u.kind).speed > 0) u.orders.unshift({ t: 'move', x: t.x, z: t.z });
 }
 
 function nextOrder(u: Unit): void {

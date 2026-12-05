@@ -29,6 +29,7 @@ import { canLevel } from './abilities';
 import type { BotState, Unit } from './state';
 import { armor, attackDamage, isDisabled, maxHp, maxMana, moveSpeed } from './stats';
 import { edgeDist, findLive } from './units';
+import { seen } from './vision';
 import type { Ctx } from './world';
 
 /** How far a bot looks around itself for units. */
@@ -95,6 +96,8 @@ function look(ctx: Ctx, b: BotState, t: BotTuning, p: PlayerState, me: Unit): Vi
     }
     // Bots leave the jungle alone for now.
     if (cat === 'neutral') continue;
+    // Only what its team can see.
+    if (!seen(ctx, me.team, u)) continue;
     if (Math.hypot(u.x - me.x, u.z - me.z) > SIGHT) continue;
     if (cat === 'hero') {
       if (u.team !== me.team) v.foeHeroes.push(u);

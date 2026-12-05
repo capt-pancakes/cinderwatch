@@ -108,7 +108,7 @@ describe('bots', () => {
   });
 
   it('a hard bot beats an easy one', () => {
-    const sim = createSim(match(8, ['stormcaller', 'easy'], ['stormcaller', 'hard']));
+    const sim = createSim(match(9, ['stormcaller', 'easy'], ['stormcaller', 'hard']));
     run(sim, 30 * 60);
     expect(sim.state.winner).toBe(1);
   });

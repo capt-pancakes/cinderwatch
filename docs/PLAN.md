@@ -312,7 +312,18 @@ Part 2, the full map, is done:
 - **Frontend:** the board draws all three roads and the river with flowing water. Neutrals are drawn with the bestiary rigs: wolves and spiders lunge when they bite, the golem swings. They have their own health-bar colour, and each occupied camp has a soft light, so camps can be found at night. `#map=lane` plays the old one-lane map.
 - **Known imbalance:** in bot-vs-bot games on the full map, the Warden beats the Stormcaller. In simulated games, 1v1 bots of the same hero often stall past 40 minutes, because the side lanes stay pushed. A human player pushes more. Gameplay testing will decide the tuning. Hero balance, items or a gold sink belong in M5.
 
-Still to do in M4: fog of war and a minimap; scaling up to 3v3.
+Part 3, fog of war and a minimap, is done:
+- **Vision** (`shared/vision.ts`, `sim/vision.ts`): each tick the backend works out a 1-unit grid per team of what its units can see. Sight is 11 for heroes, 8 for creeps, 10 for towers and 13 for cores. Neutrals give no vision. Structures are always known; everything else must be in sight.
+- **The rules follow it:**
+  - You can't order an attack, or cast at a unit, you can't see.
+  - Units drop targets that slip into the fog. One you chose is followed to where it was last seen.
+  - Creeps and towers only pick fights with what their side can see.
+  - Bots only know what their team sees.
+- **The snapshot is the viewer's** (`SimConfig.viewer`): hidden units and projectiles are left out, and so are events about them, so nothing in the frontend can leak them. The snapshot carries the viewer's vision grid. With no viewer (tests, replays), everything is sent.
+- **Frontend:** the world and water shaders darken and desaturate fogged ground from a world-space texture. The fog clears fast and settles back slowly. Units that leave sight just vanish. The minimap, bottom left, shows lanes, the river, forest, camps, every unit you can see, the fog, and the camera's view. Left-click or drag looks, right-click moves the hero (or attack-moves after A).
+- **Not yet:** trees don't block sight, and there are no wards.
+
+Still to do in M4: scaling up to 3v3.
 
 - Bot heroes:
   - laning (last hits, keeping range, respecting towers)

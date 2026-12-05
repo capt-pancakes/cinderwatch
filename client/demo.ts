@@ -14,6 +14,7 @@ export interface Opponent {
 export function demoScenario(seed: number, hero = 'warden', level = 1, foe: Opponent | null = null, oneLane = false): SimConfig {
   return {
     seed,
+    viewer: 0,
     map: oneLane ? laneMap(seed) : mobaMap(seed),
     players: [{ id: 0, team: 0, hero, level }, ...(foe ? [{ id: 1, team: 1 as const, hero: foe.hero, bot: foe.bot }] : [])],
   };

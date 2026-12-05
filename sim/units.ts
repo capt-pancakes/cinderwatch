@@ -7,6 +7,7 @@ import { NEUTRAL, TICK_RATE } from '../shared/protocol';
 import { forNear } from './spatial';
 import { ATK_NONE, type Order, type State, type Unit } from './state';
 import { armor, hpRegen, maxHp, maxMana } from './stats';
+import { seen } from './vision';
 import type { Ctx } from './world';
 
 export interface UnitSpawn {
@@ -229,6 +230,7 @@ export function acquireTarget(ctx: Ctx, u: Unit, range: number, neutrals: boolea
   forNear(ctx.index, u.x, u.z, range + r + 3, (o) => {
     if (o.dead || o.team === u.team || ctx.invulnerable.has(o.id)) return;
     if (!neutrals && o.team === NEUTRAL) return;
+    if (u.team !== NEUTRAL && !seen(ctx, u.team, o)) return;
     const d = edgeDist(u, o);
     if (d > range) return;
     const score = d + (picky && unitDef(o.kind).category === 'hero' ? RULES.heroAvoidance : 0);

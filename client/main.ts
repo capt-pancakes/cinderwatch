@@ -19,6 +19,7 @@ import { TICK_RATE } from '../shared/protocol';
 import type { Command, Snapshot, UnitState } from '../shared/protocol';
 import { createBridge, type Bridge } from './bridge';
 import { demoScenario } from './demo';
+import { Minimap } from './minimap';
 import { World, type DrawProjectile, type DrawUnit } from './engine/world';
 import { Hud, KEYS, pickHero } from './hud';
 
@@ -42,6 +43,7 @@ const foe = pick.bot ? { hero: foeKind, bot: pick.bot } : null;
 // `#worker=1`: run the backend in its own thread, talking only by message.
 const bridge: Bridge = await createBridge(demoScenario(seed, heroKind, Number(hash.get('level')) || 1, foe, hash.get('map') === 'lane'), hash.get('worker') === '1');
 const world = new World(bridge.map, Number(hash.get('biome')) || 0);
+world.setFog(bridge.snapshot.fog);
 
 // --------------------------------------------------- snapshots and events
 
@@ -49,6 +51,7 @@ let prev: Snapshot = bridge.snapshot, cur: Snapshot = bridge.snapshot;
 bridge.onTick((snap, events) => {
   prev = cur;
   cur = snap;
+  world.setFog(snap.fog);
   for (const e of events) {
     world.event(e);
     if (e.t === 'rejected' && e.player === 0) hud.toast(e.reason);
@@ -105,6 +108,21 @@ const send = (cmd: Command): void => bridge.send(cmd);
 const hud = new Hud({
   cast: (slot) => pressAbility(slot, false),
   learn: (slot) => learn(slot),
+});
+
+const minimap = new Minimap(bridge.map, {
+  look(x, z) {
+    cam.x = x;
+    cam.z = z;
+    cam.follow = false;
+  },
+  go(x, z) {
+    const hero = myHero();
+    if (!hero) return;
+    send(attackMode ? { t: 'attackMove', unit: hero.id, x, z } : { t: 'move', unit: hero.id, x, z });
+    world.marker(x, z, attackMode ? 'attackMove' : 'move');
+    attackMode = false;
+  },
 });
 
 function learn(slot: number): void {
@@ -275,6 +293,7 @@ function frame(now: number): void {
     }
   } else if (aiming >= 0) aiming = -1;
   world.draw(dt, units, projectiles, cam);
+  minimap.draw(units, cur.players[0]?.team ?? 0, cur.players[0]?.hero ?? null, world.fogShown, [world.groundAt(0, 0), world.groundAt(w, 0), world.groundAt(w, h), world.groundAt(0, h)]);
   hud.aiming = aiming;
   hud.learning = learning;
   hud.update(dt, cur.players[0], cur.units.find((u) => u.id === cur.players[0]?.hero), cur.tick);
