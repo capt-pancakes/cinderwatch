@@ -4,7 +4,7 @@ A single-player MOBA, in progress, built on the renderer, models and sound of th
 
 The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The original tower defense is kept, still playable, in [`legacy/`](legacy/README.md).
 
-**Status: milestone M2 done: the first playable match.** One lane, creep waves from both bases, two towers and a core per side, last-hit gold and hero respawns, drawn with the Cinderwatch renderer. Push down the lane and destroy the enemy core. Abilities come in M3.
+**Status: milestone M3 done: heroes and abilities.** Pick the Warden or the Stormcaller, each with four abilities, and level up to 12 on one lane: creep waves from both bases, two towers and a core per side, last-hit gold and hero respawns, drawn with the Cinderwatch renderer. Push down the lane and destroy the enemy core. Bots and the full map come in M4.
 
 | Input | Action |
 | --- | --- |
@@ -16,7 +16,8 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | Space | Follow your hero again |
 | Mouse at the screen edge, or middle-drag | Look around |
 | Mouse wheel | Zoom |
-| `R` | Restart |
+| `Q` `W` `E` `R`, or click the ability bar | Use an ability; targeted ones then need a left-click on the map (right-click or Esc cancels) |
+| `L`, then `Q`/`W`/`E`/`R`, or Ctrl + key, or the `+` button | Spend a skill point |
 
 ## Layout
 
@@ -48,7 +49,7 @@ npm test           # unit tests only
 npm run smoke      # load dist/index.html in headless Chromium and fail on errors (needs playwright)
 ```
 
-URL flags: `#seed=N` fixes the match seed, `#worker=1` runs the backend in a Web Worker, `#biome=N` picks the look, `#cam=x,z,zoom` pins the camera and `#ff=seconds` fast-forwards (the last two are for screenshots).
+URL flags: `#seed=N` fixes the match seed, `#hero=warden|stormcaller` skips the hero picker, `#level=N` starts the hero at level N, `#worker=1` runs the backend in a Web Worker, `#biome=N` picks the look, `#cam=x,z,zoom` pins the camera and `#ff=seconds` fast-forwards (the last two are for screenshots).
 
 ## License
 

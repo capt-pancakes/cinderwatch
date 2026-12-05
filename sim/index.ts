@@ -8,6 +8,7 @@ import type { MapSpec } from '../shared/map/spec';
 import type { CommandEnvelope, PlayerId, SimEvent, Snapshot, Team } from '../shared/protocol';
 import { TICK } from '../shared/protocol';
 import { rngCreate } from '../shared/rng';
+import { MAX_LEVEL, RULES } from '../shared/data/rules';
 import { hashState } from './hash';
 import { STATE_VERSION, type State } from './state';
 import { applyCommand } from './systems/commands';
@@ -28,7 +29,8 @@ export interface SimConfig {
   seed: number;
   map: MapSpec;
   /** `hero`: the kind of hero the player plays. It appears at the team's spawn at tick 0. */
-  players?: { id: PlayerId; team: Team; hero?: string }[];
+  /** `level`: start the hero at this level, with its skill points unspent (for tests and practice). */
+  players?: { id: PlayerId; team: Team; hero?: string; level?: number }[];
   /**
    * Extra units on the field at tick 0, after the map's structures and the
    * players' heroes. A hero owned by a player becomes that player's hero.
@@ -63,7 +65,7 @@ export function createSim(config: SimConfig): Sim {
     projectiles: [],
     players: (config.players ?? [{ id: 0, team: 0 }]).map((p) => ({
       id: p.id, team: p.team, heroKind: p.hero ?? null, hero: null, respawnAt: null, gold: 0, lastHits: 0,
-      xp: 0, level: 1, points: p.hero ? 1 : 0, abilities: p.hero ? freshAbilities(p.hero) : [],
+      ...startLevel(p.hero ? (p.level ?? 1) : 1, !!p.hero), abilities: p.hero ? freshAbilities(p.hero) : [],
     })),
     effects: [],
     winner: null,
@@ -75,6 +77,11 @@ export function createSim(config: SimConfig): Sim {
   for (const p of state.players) spawnHero(ctx, p.id);
   for (const s of config.units ?? []) spawnUnit(state, s, ctx.events);
   return wrap(state, world);
+}
+
+function startLevel(want: number, hero: boolean): { xp: number; level: number; points: number } {
+  const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(want)));
+  return { xp: RULES.xpTable[level - 1] ?? 0, level, points: hero ? level : 0 };
 }
 
 function makeCtx(state: State, world: World): Ctx {
@@ -90,6 +97,11 @@ export function restoreSim(json: string): Sim {
 function wrap(state: State, world: World): Sim {
 
   let invulnerable = computeInvulnerable(state);
+  const castingKey = (u: State['units'][number]): string | null => {
+    const o = u.orders[0];
+    if (u.castT <= 0 || o?.t !== 'cast') return null;
+    return state.players.find((p) => p.hero === u.id)?.abilities[o.slot]?.key ?? null;
+  };
   const snapshot = (): Snapshot => ({
     tick: state.tick,
     winner: state.winner,
@@ -97,7 +109,7 @@ function wrap(state: State, world: World): Sim {
     units: state.units.map((u) => ({
       id: u.id, kind: u.kind, team: u.team, owner: u.owner, x: u.x, z: u.z, facing: u.facing,
       hp: u.hp, hpMax: maxHp(u), anim: u.anim, animT: u.animT, invulnerable: invulnerable.has(u.id),
-      mana: u.mana, manaMax: maxMana(u), level: u.level, buffs: u.buffs.map((b) => b.key),
+      mana: u.mana, manaMax: maxMana(u), level: u.level, buffs: u.buffs.map((b) => b.key), casting: castingKey(u),
     })),
     projectiles: state.projectiles.map((p) => ({ id: p.id, src: p.src, target: p.target, x: p.x, z: p.z })),
     players: state.players.map((p) => ({ ...p, abilities: p.abilities.map((a) => ({ ...a })) })),

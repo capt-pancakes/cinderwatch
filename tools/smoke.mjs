@@ -33,7 +33,7 @@ for (const mode of ['page', 'worker']) {
   page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console error: ${m.text()}`); });
 
-  await page.goto(pathToFileURL(file).href + '#seed=4' + (mode === 'worker' ? '&worker=1' : ''));
+  await page.goto(pathToFileURL(file).href + '#seed=4&hero=warden' + (mode === 'worker' ? '&worker=1' : ''));
   await page.waitForFunction(() => window.__cw, null, { timeout: 15000 }).catch(() => errors.push('the game never started'));
   await page.waitForTimeout(1000);
 

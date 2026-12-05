@@ -58,6 +58,15 @@ describe('levels and experience', () => {
     expect(maxHp(unit(f, 1)!)).toBe(hp1 + 2 * unitDef('warden').hero!.growth.hp);
   });
 
+  it('a hero can start at a higher level, with its points to spend', () => {
+    const sim = createSim({ seed: 3, map: field, players: [{ id: 0, team: 0, hero: 'stormcaller', level: 6 }] });
+    expect(player(sim)).toMatchObject({ level: 6, points: 6, xp: RULES.xpTable[5] });
+    const hero = unit(sim, 1)!;
+    expect(hero.level).toBe(6);
+    expect(hero.hp).toBe(maxHp(hero));
+    expect(maxHp(hero)).toBeGreaterThan(unitDef('stormcaller').hp);
+  });
+
   it('heroes far away get nothing', () => {
     const sim = arena('warden', foe(10, 0), { kind: 'footman', team: 0, x: 9, z: 0 });
     const ev = run(sim, 900);

@@ -5,16 +5,21 @@
 //
 //   Right-click ground    move            Right-click enemy   attack
 //   A, then left-click    attack-move     S stop    H hold    Shift queue
+//   Q W E R               cast (aim with the mouse, left-click to fire, right-click or Esc to cancel)
+//   L, then Q W E R       learn an ability (or click its +)
 //   Space                 follow hero     Wheel     zoom      Screen edge / middle-drag: pan
-//   R                     restart
+//   F5                    restart
 
+import { abilityDef, atLevel } from '../shared/data/abilities';
 import { RULES } from '../shared/data/rules';
+import { unitDef, UNITS } from '../shared/data/units';
 import { damp, lerp } from '../shared/math';
 import { TICK_RATE } from '../shared/protocol';
 import type { Command, Snapshot, UnitState } from '../shared/protocol';
 import { createBridge, type Bridge } from './bridge';
 import { demoScenario } from './demo';
 import { World, type DrawProjectile, type DrawUnit } from './engine/world';
+import { Hud, KEYS, pickHero } from './hud';
 
 const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
 const seed = Number(hash.get('seed')) || 1 + Math.floor(Math.random() * 9000);
@@ -22,8 +27,11 @@ const seed = Number(hash.get('seed')) || 1 + Math.floor(Math.random() * 9000);
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 const status = document.getElementById('status') as HTMLElement;
 
+// `#hero=warden|stormcaller` skips the picker; `#level=N` starts the hero at level N (practice).
+const asked = hash.get('hero');
+const heroKind = asked && asked in UNITS && unitDef(asked).hero ? asked : await pickHero();
 // `#worker=1`: run the backend in its own thread, talking only by message.
-const bridge: Bridge = await createBridge(demoScenario(seed), hash.get('worker') === '1');
+const bridge: Bridge = await createBridge(demoScenario(seed, heroKind, Number(hash.get('level')) || 1), hash.get('worker') === '1');
 const world = new World(bridge.map, Number(hash.get('biome')) || 0);
 
 // --------------------------------------------------- snapshots and events
@@ -32,7 +40,10 @@ let prev: Snapshot = bridge.snapshot, cur: Snapshot = bridge.snapshot;
 bridge.onTick((snap, events) => {
   prev = cur;
   cur = snap;
-  for (const e of events) world.event(e);
+  for (const e of events) {
+    world.event(e);
+    if (e.t === 'rejected' && e.player === 0) hud.toast(e.reason);
+  }
 });
 
 /** Units `alpha` of the way from the previous tick to the current one. */
@@ -76,7 +87,62 @@ if (pin) {
   world.zoomBy(pin[2] ?? 1);
 }
 let attackMode = false;
+/** The ability slot being aimed, or -1. */
+let aiming = -1;
+/** Pressed L: the next Q/W/E/R learns instead of casts. */
+let learning = false;
 const send = (cmd: Command): void => bridge.send(cmd);
+
+const hud = new Hud({
+  cast: (slot) => pressAbility(slot, false),
+  learn: (slot) => learn(slot),
+});
+
+function learn(slot: number): void {
+  const hero = myHero();
+  learning = false;
+  if (hero) send({ t: 'levelUp', unit: hero.id, slot });
+}
+
+/** Q/W/E/R: cast at once, or start aiming. Checks what the backend would reject, to say why straight away. */
+function pressAbility(slot: number, queue: boolean): void {
+  const hero = myHero(), p = cur.players[0], a = p?.abilities[slot];
+  if (!hero || !a) return;
+  const def = abilityDef(a.key);
+  if (a.level === 0) return hud.toast(`${def.name} is not learned yet`);
+  if (def.targeting === 'passive') return hud.toast(`${def.name} is passive: always on`);
+  if (a.cd > 0) return hud.toast(`${def.name} is not ready`);
+  if (hero.mana < atLevel(def.mana, a.level)) return hud.toast('Not enough mana');
+  attackMode = false;
+  if (def.targeting === 'none') {
+    aiming = -1;
+    send({ t: 'cast', unit: hero.id, slot, queue });
+    return;
+  }
+  aiming = aiming === slot ? -1 : slot;
+}
+
+/** Fire the aimed ability at a screen point. Returns whether it was sent. */
+function fireAim(sx: number, sy: number, queue: boolean): boolean {
+  const hero = myHero(), a = cur.players[0]?.abilities[aiming];
+  if (!hero || !a) return false;
+  const def = abilityDef(a.key);
+  if (def.targeting === 'unit') {
+    const foe = world.unitAt(sx, sy, cur.units, (u) => u.team !== hero.team && unitDef(u.kind).category !== 'structure');
+    if (!foe) {
+      hud.toast(`${def.name} needs an enemy`);
+      return false;
+    }
+    send({ t: 'cast', unit: hero.id, slot: aiming, target: foe.id, queue });
+    world.marker(foe.x, foe.z, 'attack');
+  } else {
+    const p = world.groundAt(sx, sy);
+    if (!p) return false;
+    send({ t: 'cast', unit: hero.id, slot: aiming, x: p.x, z: p.z, queue });
+  }
+  if (!queue) aiming = -1;
+  return true;
+}
 
 canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
 canvas.addEventListener('pointerdown', (ev) => {
@@ -89,6 +155,11 @@ canvas.addEventListener('pointerdown', (ev) => {
   const hero = myHero(), p = world.groundAt(ev.clientX, ev.clientY);
   if (!hero || !p) return;
   const queue = ev.shiftKey;
+  if (aiming >= 0) {
+    if (ev.button === 0) fireAim(ev.clientX, ev.clientY, queue);
+    else aiming = -1; // right-click cancels aiming
+    return;
+  }
   if (ev.button === 2) {
     attackMode = false;
     const foe = world.unitAt(ev.clientX, ev.clientY, cur.units, (u) => u.team !== hero.team);
@@ -125,13 +196,27 @@ document.addEventListener('pointerleave', () => {
 });
 window.addEventListener('keydown', (ev) => {
   const hero = myHero(), k = ev.key.toLowerCase();
-  if (k === 'r') location.reload();
   if (k === ' ') cam.follow = true;
-  if (!hero) return;
-  if (k === 'a') attackMode = true;
-  else if (k === 's') send({ t: 'stop', unit: hero.id });
+  if (k === 'escape') {
+    attackMode = false;
+    aiming = -1;
+    learning = false;
+  }
+  if (!hero || ev.repeat) return;
+  const slot = KEYS.findIndex((key) => key.toLowerCase() === k);
+  if (slot >= 0) {
+    if (learning || ev.ctrlKey || ev.altKey) {
+      ev.preventDefault();
+      learn(slot);
+    } else pressAbility(slot, ev.shiftKey);
+    return;
+  }
+  if (k === 'l') learning = !learning && (cur.players[0]?.points ?? 0) > 0;
+  else if (k === 'a') {
+    attackMode = true;
+    aiming = -1;
+  } else if (k === 's') send({ t: 'stop', unit: hero.id });
   else if (k === 'h') send({ t: 'hold', unit: hero.id });
-  else if (k === 'escape') attackMode = false;
 });
 canvas.addEventListener('wheel', (ev) => {
   ev.preventDefault();
@@ -168,21 +253,34 @@ function frame(now: number): void {
     cam.x = damp(cam.x, hero.x, 6, dt);
     cam.z = damp(cam.z, hero.z, 6, dt);
   }
-  canvas.style.cursor = attackMode ? 'crosshair' : 'default';
+  canvas.style.cursor = attackMode || aiming >= 0 ? 'crosshair' : 'default';
+  world.aim = null;
+  const aimed = cur.players[0]?.abilities[aiming];
+  if (hero && aimed) {
+    const def = abilityDef(aimed.key), at = cam.mx >= 0 ? world.groundAt(cam.mx, cam.my) : null;
+    if (def.targeting === 'unit') {
+      const foe = cam.mx >= 0 ? world.unitAt(cam.mx, cam.my, cur.units, (u) => u.team !== hero.team && unitDef(u.kind).category !== 'structure') : undefined;
+      world.aim = { x: hero.x, z: hero.z, range: def.range + unitDef(hero.kind).radius, ok: !!foe, ...(foe ? { at: { x: foe.x, z: foe.z } } : at ? { at } : {}) };
+    } else {
+      world.aim = { x: hero.x, z: hero.z, range: def.range, ok: true, ...(def.radius ? { radius: def.radius } : {}), ...(at ? { at } : {}) };
+    }
+  } else if (aiming >= 0) aiming = -1;
   world.draw(dt, units, projectiles, cam);
+  hud.aiming = aiming;
+  hud.learning = learning;
+  hud.update(dt, cur.players[0], cur.units.find((u) => u.id === cur.players[0]?.hero), cur.tick);
 
   const me = cur.players[0];
   const secs = Math.floor(cur.tick / TICK_RATE), clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
   const first = RULES.firstWave * TICK_RATE, every = RULES.waveInterval * TICK_RATE;
   const nextWave = cur.tick < first ? first : first + Math.ceil((cur.tick - first) / every) * every;
-  const heroLine = hero
-    ? `Warden ${Math.ceil(hero.hp)}/${hero.hpMax}`
-    : me?.respawnAt != null ? `Respawning in ${Math.ceil((me.respawnAt - cur.tick) / TICK_RATE)}s` : 'No hero';
-  const result = cur.winner === null ? '' : cur.winner === me?.team ? '\n\nVICTORY! The enemy core has fallen. R to play again.' : '\n\nDEFEAT. R to try again.';
+  const heroLine = hero ? '' : me?.respawnAt != null ? ` · respawning in ${Math.ceil((me.respawnAt - cur.tick) / TICK_RATE)} s` : '';
+  hud.setBanner(cur.winner === null ? '' : cur.winner === me?.team ? 'VICTORY' : 'DEFEAT');
+  const points = me && me.points > 0 ? ` · ${me.points} skill point${me.points > 1 ? 's' : ''}: click + or press L then Q/W/E/R` : '';
   status.textContent =
-    `${clock} · ${heroLine} · gold ${me?.gold ?? 0} · last hits ${me?.lastHits ?? 0} · next wave in ${Math.ceil((nextWave - cur.tick) / TICK_RATE)}s` +
-    `\nRight-click: move / attack · A + click: attack-move · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom · Edge / middle-drag: pan` +
-    result;
+    `${clock} · gold ${me?.gold ?? 0} · last hits ${me?.lastHits ?? 0} · next wave in ${Math.ceil((nextWave - cur.tick) / TICK_RATE)} s${heroLine}${points}` +
+    `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom` +
+    (cur.winner === null ? '' : '\nReload the page to play again.');
 }
 // `#ff=seconds`: fast-forward the match before the first frame (local backend only), for screenshots.
 for (let i = Math.round(Number(hash.get('ff')) * TICK_RATE) || 0; i > 0; i--) bridge.advance(1 / TICK_RATE);

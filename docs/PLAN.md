@@ -253,7 +253,7 @@ Delivered as planned, with these differences:
 - **Look:** your side are the old footmen and archers with orange fire; the enemy are the skeleton horde with glowing eyes and cold blue fire. Towers are the old archer tower, its archers aimed at whatever the backend's tower targets. Deaths shatter into debris; towers and cores explode.
 - **Animation follows gameplay:** the swing's strike frame lines up with the end of the backend's windup, and bows draw over the windup.
 - **Camera:** follows the hero; edge-pan or middle-drag to look around, Space to snap back, wheel to zoom. The moon's shadow map moves with the view, since the map is larger than the old board.
-- **HUD:** the status line, plus health bars on a 2D overlay (`#hud`). A proper HUD comes with abilities in M3.
+- **HUD:** the status line, plus health bars on a 2D overlay (`#hud`). The full HUD came with abilities in M3.
 - **Debug flags:** `#cam=x,z,zoom` pins the camera, `#ff=seconds` fast-forwards before the first frame (local backend only), `#biome=N` picks the look.
 - **Map size:** 80 × 80 rather than 96. It plays well at this size with one lane; revisit with three lanes in M4.
 
@@ -264,12 +264,18 @@ Delivered as planned, with these differences:
 - Minimal HUD: hero HP, gold, creep score, game clock.
 - **Done when:** you can play from start to finish and destroy the enemy core, and it runs the same in `#worker=1` mode.
 
-### M3: Heroes and abilities (medium–large)
-- The ability system: targeting (none, unit, point, direction), cast points, cooldowns, mana, scaling by level.
-- An effects system (slow, stun, damage over time, shield, aura, summon, knockback). Many of these generalize mechanics the monsters already have.
-- 2–3 heroes with 4 abilities each, plus XP and levels (1–12 to start).
-- HUD: ability bar with cooldowns, portrait, and range indicators while targeting. Keyboard Q/W/E/R plus a touch-friendly ability bar.
-- **Done when:** both heroes are playable and each ability has a backend test.
+### M3: Heroes and abilities (medium–large) — done
+Delivered as planned, with these differences:
+- **Two heroes, four abilities each** (data in `shared/data/abilities.ts`; behaviour in `sim/abilities.ts`):
+  - *Warden* (melee): Shield Bash (stun), Rally (shields allies nearby), Bulwark Aura (passive armor), and the ultimate Charge (dashes to a point, throwing enemies aside and stunning them).
+  - *Stormcaller* (ranged): Chain Lightning (jumps between enemies and slows them), Firebomb (delayed blast that leaves a burn), Call the Guard (summons lane guards for a while), and the ultimate Cinderfall (a delayed meteor that knocks enemies back).
+- **Targeting:** none, unit and point. There is no separate "direction" targeting; Charge aims at a point.
+- **Casting:** walk into range, turn, cast point, then mana and cooldown are paid. Any new order before the cast point cancels it for free.
+- **Effects** (`sim/buffs.ts`): stun, slow, burn, shield, aura (bulwark), knockback and charge. Summons are units with an expiry time. Delayed spells live in `state.effects`. Stats from level and buffs come from one place, `sim/stats.ts`.
+- **XP and levels 1–12:** XP from enemies dying within 10 units, shared among the heroes there. One skill point per level. Basic abilities have 4 levels, capped by hero level; the ultimate has 3, learnable at 6, 9 and 12. Killing a hero pays more with its level. Respawn time grows with level.
+- **HUD** (`client/hud.ts`): portrait with level, XP, health and mana; ability bar with keys, mana costs, level pips, cooldown sweep and countdown, tooltips, and "+" learn buttons. The bar is clickable, so it works by touch. Range rings and an area preview show while aiming. A hero picker opens at the start.
+- **Debug flags:** `#hero=warden|stormcaller` skips the picker; `#level=N` starts the hero at level N with its points unspent.
+- **Tests:** each ability has a backend test in `sim/abilities.test.ts`, as do levels, XP and casting rules.
 
 ### M4: Bots and the full map (large)
 - Bot heroes:

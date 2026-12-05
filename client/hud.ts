@@ -1,0 +1,210 @@
+// The HUD: hero portrait, health and mana, the ability bar, the match line,
+// short messages, and the hero picker. Plain DOM, styled in index.html.
+//
+// It only reads snapshots and calls back into main.ts; it never talks to the backend.
+
+import { abilityDef, abilityText, atLevel, maxAbilityLevel } from '../shared/data/abilities';
+import { abilityLevelCap, MAX_LEVEL, RULES } from '../shared/data/rules';
+import { UNITS, unitDef } from '../shared/data/units';
+import type { PlayerState, UnitState } from '../shared/protocol';
+
+export const KEYS = ['Q', 'W', 'E', 'R'] as const;
+
+export interface HudHandlers {
+  /** The player pressed an ability button (as if pressing its key). */
+  cast(slot: number): void;
+  /** The player clicked a learn (+) button. */
+  learn(slot: number): void;
+}
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, parent?: HTMLElement): HTMLElementTagNameMap[K] => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  parent?.appendChild(e);
+  return e;
+};
+
+interface Slot {
+  root: HTMLButtonElement;
+  name: HTMLElement;
+  cost: HTMLElement;
+  pips: HTMLElement;
+  shade: HTMLElement;
+  count: HTMLElement;
+  plus: HTMLButtonElement;
+}
+
+export class Hud {
+  private readonly root = el('div', 'hud');
+  private readonly portrait: HTMLElement;
+  private readonly heroName: HTMLElement;
+  private readonly heroLevel: HTMLElement;
+  private readonly xpFill: HTMLElement;
+  private readonly hpFill: HTMLElement;
+  private readonly hpText: HTMLElement;
+  private readonly mpFill: HTMLElement;
+  private readonly mpText: HTMLElement;
+  private readonly slots: Slot[] = [];
+  private readonly tip = el('div', 'hud-tip');
+  private readonly toastEl = el('div', 'hud-toast');
+  private readonly banner = el('div', 'hud-banner');
+  private toastT = 0;
+  private tipSlot = -1;
+  private last: { p?: PlayerState; hero?: UnitState } = {};
+  /** The slot being aimed, highlighted. */
+  aiming = -1;
+  learning = false;
+
+  constructor(private readonly on: HudHandlers) {
+    document.body.append(this.root, this.tip, this.toastEl, this.banner);
+    const bar = el('div', 'hud-bar', this.root);
+
+    this.portrait = el('div', 'hud-portrait', bar);
+    const head = el('div', 'hud-head', this.portrait);
+    this.heroName = el('span', 'hud-name', head);
+    this.heroLevel = el('span', 'hud-level', head);
+    const xp = el('div', 'hud-xp', this.portrait);
+    this.xpFill = el('div', 'fill', xp);
+    const hp = el('div', 'hud-meter hp', this.portrait);
+    this.hpFill = el('div', 'fill', hp);
+    this.hpText = el('span', 'txt', hp);
+    const mp = el('div', 'hud-meter mp', this.portrait);
+    this.mpFill = el('div', 'fill', mp);
+    this.mpText = el('span', 'txt', mp);
+
+    const row = el('div', 'hud-abilities', bar);
+    KEYS.forEach((key, i) => {
+      const cell = el('div', 'hud-cell', row);
+      const plus = el('button', 'hud-plus', cell);
+      plus.textContent = '+';
+      plus.title = `Learn (L, then ${key})`;
+      plus.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.on.learn(i);
+      });
+      const root = el('button', 'hud-slot', cell);
+      el('span', 'key', root).textContent = key;
+      const name = el('span', 'name', root);
+      const cost = el('span', 'cost', root);
+      const pips = el('span', 'pips', root);
+      const shade = el('span', 'shade', root);
+      const count = el('span', 'count', root);
+      root.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.on.cast(i);
+      });
+      root.addEventListener('pointerenter', () => (this.tipSlot = i));
+      root.addEventListener('pointerleave', () => {
+        if (this.tipSlot === i) this.tipSlot = -1;
+      });
+      this.slots.push({ root, name, cost, pips, shade, count, plus });
+    });
+    // Clicks on the HUD are not orders on the map.
+    for (const ev of ['pointerdown', 'contextmenu'] as const) this.root.addEventListener(ev, (e) => e.stopPropagation());
+  }
+
+  toast(text: string): void {
+    this.toastEl.textContent = text;
+    this.toastT = 1.6;
+  }
+
+  /** A big line across the middle (victory, defeat), or '' to clear. */
+  setBanner(text: string): void {
+    this.banner.textContent = text;
+    this.banner.style.display = text ? 'block' : 'none';
+  }
+
+  update(dt: number, p: PlayerState | undefined, hero: UnitState | undefined, tick: number): void {
+    this.toastT -= dt;
+    this.toastEl.style.opacity = String(Math.max(0, Math.min(1, this.toastT * 2)));
+    this.last = { p, hero };
+    if (!p?.heroKind) {
+      this.root.style.display = 'none';
+      return;
+    }
+    this.root.style.display = '';
+    const def = unitDef(p.heroKind);
+    this.heroName.textContent = def.name;
+    this.heroLevel.textContent = `Level ${p.level}`;
+    const t = RULES.xpTable, lo = t[p.level - 1] ?? 0, hi = t[p.level];
+    this.xpFill.style.width = `${hi === undefined ? 100 : (100 * (p.xp - lo)) / (hi - lo)}%`;
+    this.portrait.title = hi === undefined ? `Level ${MAX_LEVEL}` : `${Math.floor(p.xp)} / ${hi} experience`;
+
+    if (hero) {
+      this.hpFill.style.width = `${(100 * hero.hp) / hero.hpMax}%`;
+      this.hpText.textContent = `${Math.ceil(hero.hp)} / ${Math.round(hero.hpMax)}`;
+      this.mpFill.style.width = `${hero.manaMax ? (100 * hero.mana) / hero.manaMax : 0}%`;
+      this.mpText.textContent = `${Math.floor(hero.mana)} / ${Math.round(hero.manaMax)}`;
+      this.portrait.classList.remove('dead');
+    } else {
+      this.hpFill.style.width = '0%';
+      this.hpText.textContent = p.respawnAt !== null ? `Back in ${Math.ceil((p.respawnAt - tick) / 30)} s` : '';
+      this.mpFill.style.width = '0%';
+      this.mpText.textContent = '';
+      this.portrait.classList.add('dead');
+    }
+
+    p.abilities.forEach((a, i) => {
+      const s = this.slots[i]!, ad = abilityDef(a.key), max = maxAbilityLevel(ad);
+      s.name.textContent = ad.name;
+      const cost = a.level ? atLevel(ad.mana, a.level) : atLevel(ad.mana, 1);
+      s.cost.textContent = ad.targeting === 'passive' ? 'passive' : String(cost);
+      s.pips.textContent = '●'.repeat(a.level) + '○'.repeat(max - a.level);
+      const cdMax = a.level ? atLevel(ad.cooldown, a.level) : 0;
+      const frac = a.cd > 0 && cdMax > 0 ? a.cd / cdMax : 0;
+      s.shade.style.background = frac > 0 ? `conic-gradient(rgba(4,5,9,.78) ${frac * 360}deg, transparent 0)` : '';
+      s.count.textContent = a.cd > 0 ? (a.cd >= 1 ? String(Math.ceil(a.cd)) : a.cd.toFixed(1)) : '';
+      const noMana = !!hero && ad.targeting !== 'passive' && hero.mana < cost;
+      s.root.classList.toggle('unlearned', a.level === 0);
+      s.root.classList.toggle('nomana', a.level > 0 && noMana);
+      s.root.classList.toggle('aiming', this.aiming === i);
+      s.root.classList.toggle('passive', ad.targeting === 'passive');
+      s.root.classList.toggle('cooling', a.cd > 0);
+      const can = p.points > 0 && a.level < max && a.level < abilityLevelCap(p.level, !!ad.ult);
+      s.plus.style.visibility = can ? 'visible' : 'hidden';
+      s.plus.classList.toggle('pulse', this.learning);
+    });
+
+    if (this.tipSlot >= 0 && p.abilities[this.tipSlot]) {
+      const a = p.abilities[this.tipSlot]!, ad = abilityDef(a.key), lvl = Math.max(1, a.level);
+      const r = this.slots[this.tipSlot]!.root.getBoundingClientRect();
+      const lines = [
+        `<b>${ad.name}</b> <span class="dim">${KEYS[this.tipSlot]}${ad.ult ? ' · ultimate' : ''}${a.level ? ` · level ${a.level}` : ' · not learned'}</span>`,
+        abilityText(a.key, lvl),
+      ];
+      if (ad.targeting !== 'passive') lines.push(`<span class="dim">Mana ${atLevel(ad.mana, lvl)} · cooldown ${atLevel(ad.cooldown, lvl)} s${ad.range ? ` · range ${ad.range}` : ''}</span>`);
+      this.tip.innerHTML = lines.join('<br>');
+      this.tip.style.display = 'block';
+      this.tip.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, r.left + r.width / 2 - 140))}px`;
+      this.tip.style.bottom = `${window.innerHeight - r.top + 34}px`;
+    } else this.tip.style.display = 'none';
+  }
+
+  /** The current player state, as last shown. */
+  get player(): PlayerState | undefined {
+    return this.last.p;
+  }
+}
+
+/** The hero picker: resolves with the chosen hero kind. */
+export function pickHero(): Promise<string> {
+  const heroes = Object.entries(UNITS).filter(([, d]) => 'hero' in d && d.hero);
+  return new Promise((resolve) => {
+    const wrap = el('div', 'picker');
+    document.body.appendChild(wrap);
+    el('h1', '', wrap).textContent = 'Cinderwatch';
+    el('p', 'dim', wrap).textContent = 'Choose your hero';
+    const row = el('div', 'picker-row', wrap);
+    for (const [key, d] of heroes) {
+      const card = el('button', 'picker-card', row);
+      el('b', '', card).textContent = d.name;
+      el('span', '', card).textContent = (d as { hero: { blurb: string } }).hero.blurb;
+      const list = el('span', 'dim', card);
+      list.textContent = (d as { hero: { abilities: readonly string[] } }).hero.abilities.map((a, i) => `${KEYS[i]} ${abilityDef(a).name}`).join(' · ');
+      card.addEventListener('click', () => {
+        wrap.remove();
+        resolve(key);
+      });
+    }
+  });
+}

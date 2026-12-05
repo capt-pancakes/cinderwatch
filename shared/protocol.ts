@@ -83,6 +83,8 @@ export interface UnitState {
   level: number;
   /** Active buff keys (stun, slow, burn, shield, ...), for drawing. */
   buffs: string[];
+  /** The ability being cast (during its cast point), or null. */
+  casting: string | null;
 }
 
 export interface ProjectileState {

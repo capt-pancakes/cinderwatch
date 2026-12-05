@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { createLegacyEngine, type LegacyEngine } from 'virtual:legacy-engine';
+import { abilityDef, ABILITIES } from '../../shared/data/abilities';
 import { unitDef } from '../../shared/data/units';
 import type { MapSpec } from '../../shared/map/spec';
 import type { EntityId, SimEvent, Team, UnitState } from '../../shared/protocol';
@@ -32,12 +33,17 @@ interface Rig {
   ph: number; mv: number; atk: number; flash: number; flinch: number; scale: number;
   tint: number[] | null; weapon: unknown; wScale: number; shield: unknown;
   bow?: boolean; draw?: number; pitch?: number; helm?: boolean; plate?: boolean; heavy?: boolean;
+  cast?: number; staff?: boolean; hood?: boolean; robe?: boolean; torch?: boolean;
 }
 interface UnitView {
   kind: string;
   team: Team;
   e: Rig;
   hero: boolean;
+  /** Seconds left of the follow-through after a cast went off. */
+  castHold: number;
+  /** Shield Bash's swing: time since the bash landed, or -1. */
+  bashT: number;
   /** Light the hero carries, in the legacy torch-light pool. */
   light?: { lI: number; lx: number; ly: number; lz: number; alive: boolean; lseed: number; lCol: number };
 }
@@ -88,6 +94,20 @@ export interface HealthBar {
   full: boolean;
 }
 
+/** What the HUD is aiming, for range rings. */
+export interface Aim {
+  /** The caster. */
+  x: number; z: number;
+  range: number;
+  /** The area under the cursor, if the ability has one. */
+  radius?: number;
+  at?: { x: number; z: number };
+  /** Whether a click here would be accepted. */
+  ok: boolean;
+}
+interface Lob { x0: number; y0: number; z0: number; x: number; z: number; t: number; T: number; sm: number }
+interface Fall { x: number; z: number; r: number; t: number; T: number }
+
 const TEAM_FIRE = [[1, 0.56, 0.26], [0.26, 0.5, 1]] as const;
 const SKEL_EYE = [0.058, 0.185, 0.152, 0.07] as const;
 
@@ -108,6 +128,10 @@ export class World {
   private t = 0;
   private lastHorn = -99;
   private readonly hud: HTMLCanvasElement;
+  private readonly lobs: Lob[] = [];
+  private readonly falls: Fall[] = [];
+  /** Set by the frontend while an ability is being aimed. */
+  aim: Aim | null = null;
 
   constructor(map: MapSpec, biome = 0) {
     const E = (this.E = createLegacyEngine({ UI: {} }));
@@ -149,8 +173,15 @@ export class World {
     const E = this.E;
     if (e.t === 'hit') {
       const dst = this.lastSeen.get(e.dst), v = this.units.get(e.dst);
+      if (e.over) return; // a burn ticking: drawn from the buff
       if (v) { v.e.flash = 1; v.e.flinch = 1; }
       if (!dst) return;
+      if (e.absorbed && !e.amount) {
+        // All soaked by a shield: a glint, no blood.
+        const y = this.heightAt(dst.x, dst.z) + 0.9;
+        E.fxTimed(2, dst.x, y, dst.z, 1.4, 1.4, 1.2, 1.4, 2.4, 0.8, 0.15);
+        return;
+      }
       const y = this.heightAt(dst.x, dst.z) + (unitDef(dst.kind).category === 'structure' ? 2 : 0.8);
       const src = this.lastSeen.get(e.src);
       const ranged = !!src && !!unitDef(src.kind).attack?.projectileSpeed;
@@ -166,6 +197,18 @@ export class World {
     } else if (e.t === 'spawn') {
       // A wave is several spawns in one tick: one horn for all of them.
       if (this.t - this.lastHorn > 5) { this.lastHorn = this.t; E.sfx('horn', E.CAM.x, E.CAM.z, 0.6); }
+    } else if (e.t === 'cast') {
+      this.onCast(e);
+    } else if (e.t === 'impact') {
+      this.onImpact(e);
+    } else if (e.t === 'level') {
+      const u = this.lastSeen.get(e.id);
+      if (u) {
+        const y = this.heightAt(u.x, u.z);
+        E.fxTimed(4, u.x, y + 0.06, u.z, 3.2, 3.2, 2.6, 1.9, 0.6, 1, 0.8, { ground: true });
+        for (let i = 0; i < 24; i++) E.fxPart(u.x + E.rr(-0.4, 0.4), y + E.rr(0.1, 1.8), u.z + E.rr(-0.4, 0.4), 0, E.rr(1, 3), 0, E.rr(0.5, 1), 0.06, 2.6, 2.0, 0.7, { drag: 1 });
+        E.sfx('buildDone', u.x, u.z, 0.8);
+      }
     } else if (e.t === 'gold') {
       E.sfx('coin', e.x, e.z, 0.7, E.rnd());
     } else if (e.t === 'victory') {
@@ -238,6 +281,8 @@ export class World {
         const M = this.rig(v, v.e);
         if (u.team === 1) this.eyes(M, v.e.scale);
         if (v.hero) E.FX.add.push(u.x, v.e.y + 0.06, u.z, 1.9, 1.9, 0, 0, 0.5, 0.9, 0.35, 0.35, 4, 0, 0.52, 1);
+        if (u.buffs.length) this.drawBuffs(u, v, dt);
+        else v.e.tint = this.baseTint(v);
         if (v.light) {
           v.light.lx = u.x; v.light.ly = v.e.y + 2.2; v.light.lz = u.z;
           torches.push(v.light);
@@ -286,6 +331,10 @@ export class World {
     }
     for (const [id, a] of this.arrows) if (!live.has(id)) { a.alive = false; this.arrows.delete(id); }
 
+    this.drawLobs(dt);
+    this.drawFalls(dt);
+    if (this.aim) this.drawAim(this.aim);
+
     E.updateDebris(dt, E.FX.groundAt, () => {});
 
     // Camera and lights.
@@ -318,14 +367,18 @@ export class World {
   private makeUnit(u: UnitState): UnitView {
     const E = this.E, I = E.KIT.item, hero = unitDef(u.kind).category === 'hero';
     const e: Rig = { x: u.x, y: 0, z: u.z, yaw: u.facing, ph: E.rnd() * 6, mv: 0, atk: -1, flash: 0, flinch: 0, scale: 0.9, tint: null, weapon: null, wScale: 1, shield: null };
-    if (hero) {
+    if (u.kind === 'stormcaller') {
+      Object.assign(e, { scale: 1.16, weapon: I.staff, wScale: 1.1, staff: true, hood: true, robe: true, tint: [0.86, 0.95, 1.18] });
+    } else if (hero) {
       Object.assign(e, { scale: 1.22, weapon: I.sword, wScale: 1.3, shield: I.shieldR, helm: true, plate: true, tint: [1.08, 1, 0.9] });
+    } else if (u.kind === 'guard') {
+      Object.assign(e, { scale: 0.95, weapon: I.blade, shield: I.shieldR, helm: true, tint: [1.2, 1.08, 0.82] });
     } else if (u.kind === 'archer') {
       Object.assign(e, { bow: true, draw: 0, pitch: 0, tint: u.team === 0 ? [1, 0.9, 0.7] : null });
     } else {
       Object.assign(e, u.team === 0 ? { weapon: I.blade, shield: I.shieldH } : { weapon: I.sword });
     }
-    const v: UnitView = { kind: u.kind, team: u.team, e, hero };
+    const v: UnitView = { kind: u.kind, team: u.team, e, hero, castHold: 0, bashT: -1 };
     if (hero) v.light = { lI: 26, lx: u.x, ly: 2, lz: u.z, alive: true, lseed: E.rnd() * 9, lCol: 0xffb070 };
     return v;
   }
@@ -340,6 +393,29 @@ export class World {
     e.flash = Math.max(0, e.flash - dt * 6);
     e.flinch = Math.max(0, e.flinch - dt * 7);
     e.atk = -1;
+    e.cast = 0;
+    v.castHold = Math.max(0, v.castHold - dt);
+    const buffs = u.buffs;
+    if (buffs.includes('charge')) {
+      // Shield first, leaning into it.
+      e.mv = 1;
+      e.ph += dt * 14;
+      e.atk = 0.47;
+      return;
+    }
+    if (u.casting === 'shieldBash' || v.bashT >= 0) {
+      // The bash is the sword-and-shield swing: raised over the cast point, landing as it goes off.
+      if (u.casting) e.atk = 0.45 * Math.min(1, u.animT / ABILITIES.shieldBash.castPoint);
+      else {
+        v.bashT += dt;
+        e.atk = Math.min(0.999, 0.45 + v.bashT * 1.6);
+        if (e.atk >= 0.999) v.bashT = -1;
+      }
+      return;
+    }
+    if (u.casting) e.cast = Math.min(1, u.animT / Math.max(0.15, abilityDef(u.casting).castPoint));
+    else if (v.castHold > 0) e.cast = Math.min(1, v.castHold * 3);
+    if (u.anim === 'stun') { e.mv = 0; return; }
     if (atk && u.anim === 'attack') {
       // The blow lands when the windup ends: map that onto the rig's strike (t ≈ 0.45).
       const t = u.animT;
@@ -428,6 +504,184 @@ export class World {
       E.LT.emitters[this.nextEmitter++] = { x: c.beacon.x, y: c.beacon.y + 0.3, z: c.beacon.z, r: fire[0], g: fire[1], b: fire[2], I: 220, range: 18, on: 1, alive: true, seed: 3, spot: false, dx: 0, dz: 0, fl: 1, _spot: 0 };
     }
     this.cores.set(u.id, { mesh: c.mesh, x: c.x, y: c.y, z: c.z, flame });
+  }
+
+  // ------------------------------------------------------------ abilities
+
+  private onCast(e: Extract<SimEvent, { t: 'cast' }>): void {
+    const E = this.E, src = this.lastSeen.get(e.src), v = this.units.get(e.src);
+    if (v) v.castHold = 0.35;
+    const y = this.heightAt(e.x, e.z);
+    switch (e.ability) {
+      case 'shieldBash': {
+        if (v) v.bashT = 0;
+        E.fxSparks(e.x, y + 0.9, e.z, 16, 4.5, 3, 2.2, 1.2, { size: 0.07, grav: 6 });
+        E.fxTimed(5, e.x, y + 0.9, e.z, 1.8, 1.8, 3, 2.4, 1.4, 1, 0.12);
+        E.lightFlash(e.x, y + 1.2, e.z, 0xffe0a0, 160, 0.18, 8);
+        E.FX.shake = Math.min(1, E.FX.shake + 0.12);
+        E.sfx('clash', e.x, e.z, 1, 0.2);
+        break;
+      }
+      case 'rally': {
+        const r = ABILITIES.rally.radius;
+        E.fxTimed(4, e.x, y + 0.07, e.z, r * 2, r * 2, 1.8, 1.5, 0.6, 0.6, 0.6, { ground: true, grow: 0.3 });
+        E.fxTimed(4, e.x, y + 0.07, e.z, 2.4, 2.4, 2.6, 2.2, 1.0, 1, 0.5, { ground: true });
+        E.sfx('horn', e.x, e.z, 0.8, 0.4);
+        break;
+      }
+      case 'charge':
+        if (src) E.fxDust(src.x, this.heightAt(src.x, src.z) + 0.1, src.z, 6, 0.9, { speed: 2 });
+        E.sfx('roar', e.x, e.z, 0.6, 0.6);
+        break;
+      case 'firebomb':
+        if (src) {
+          const sy = this.heightAt(src.x, src.z) + 1.9;
+          this.lobs.push({ x0: src.x, y0: sy, z0: src.z, x: e.x, z: e.z, t: 0, T: ABILITIES.firebomb.values.delay[0]!, sm: 0 });
+          E.fxTimed(5, src.x, sy, src.z, 1.2, 1.2, 3, 1.6, 0.6, 1, 0.1);
+        }
+        E.sfx('cannon', e.x, e.z, 0.5, 0.7);
+        break;
+      case 'callGuard':
+        E.fxTimed(4, e.x, y + 0.07, e.z, 3, 3, 2.4, 1.8, 0.7, 1, 0.6, { ground: true });
+        E.fxDust(e.x, y + 0.1, e.z, 10, 1.1, { speed: 2.2 });
+        E.sfx('horn', e.x, e.z, 0.9, 0.1);
+        break;
+      case 'cinderfall':
+        this.falls.push({ x: e.x, z: e.z, r: ABILITIES.cinderfall.radius, t: 0, T: ABILITIES.cinderfall.values.delay[0]! });
+        E.sfx('charge', e.x, e.z, 1, 0.2);
+        break;
+      case 'chainLightning':
+        E.sfx('zap', e.x, e.z, 1, 0.5);
+        break;
+    }
+  }
+
+  private onImpact(e: Extract<SimEvent, { t: 'impact' }>): void {
+    const E = this.E, y = this.heightAt(e.x, e.z);
+    if (e.ability === 'chainLightning' && e.ids) {
+      // From the caster's raised hand, then target to target.
+      const src = this.lastSeen.get(e.src);
+      let from = src ? [src.x, this.heightAt(src.x, src.z) + 2.1, src.z] : null;
+      for (const id of e.ids) {
+        const t = this.lastSeen.get(id);
+        if (!t) continue;
+        const to = [t.x, this.heightAt(t.x, t.z) + 0.9, t.z];
+        if (from) {
+          E.fxBolt(from, to, 0.3, [0.55, 0.8, 1.6], 0.1);
+          E.fxBolt(from, to, 0.22, [0.9, 1.1, 1.8], 0.05);
+        }
+        E.fxSparks(to[0], to[1], to[2], 6, 3, 0.8, 1.2, 2.4, { size: 0.05 });
+        E.lightFlash(to[0], to[1]! + 0.5, to[2], 0x9ac8ff, 90, 0.2, 8);
+        from = to;
+      }
+    } else if (e.ability === 'firebomb') {
+      E.fxExplosion(e.x, y, e.z, 0.95);
+      E.fxTimed(4, e.x, y + 0.08, e.z, ABILITIES.firebomb.radius * 2.2, ABILITIES.firebomb.radius * 2.2, 2.4, 1.0, 0.3, 0.7, 1.2, { ground: true });
+      E.sfx('explode', e.x, e.z, 0.8, 0.4);
+    } else if (e.ability === 'cinderfall') {
+      E.fxExplosion(e.x, y, e.z, 1.9);
+      E.fxTimed(4, e.x, y + 0.08, e.z, ABILITIES.cinderfall.radius * 2.6, ABILITIES.cinderfall.radius * 2.6, 2.8, 1.2, 0.3, 0.9, 2, { ground: true });
+      for (let i = 0; i < 18; i++) E.fxEmbers(e.x + E.rr(-1.5, 1.5), y + 0.3, e.z + E.rr(-1.5, 1.5), 2, 0.4);
+      E.FX.shake = Math.min(1.4, E.FX.shake + 0.5);
+      E.sfx('explode', e.x, e.z, 1.2, 0);
+    } else if (e.ability === 'charge') {
+      E.fxDust(e.x, y + 0.1, e.z, 8, 1.2, { speed: 2.6 });
+      E.FX.shake = Math.min(1, E.FX.shake + 0.2);
+      E.sfx('bossStep', e.x, e.z, 0.7, 0.5);
+    }
+  }
+
+  private baseTint(v: UnitView): number[] | null {
+    if (v.kind === 'stormcaller') return [0.86, 0.95, 1.18];
+    if (v.kind === 'guard') return [1.2, 1.08, 0.82];
+    if (v.hero) return [1.08, 1, 0.9];
+    if (v.kind === 'archer' && v.team === 0) return [1, 0.9, 0.7];
+    return null;
+  }
+
+  /** What a unit's buffs look like. */
+  private drawBuffs(u: DrawUnit, v: UnitView, dt: number): void {
+    const E = this.E, e = v.e, y = e.y, sc = e.scale, b = u.buffs, top = y + 1.55 * sc;
+    let tint = this.baseTint(v);
+    if (b.includes('stun')) {
+      // A ring of sparks circling the head.
+      for (let i = 0; i < 4; i++) {
+        const a = this.t * 5 + (i * Math.PI) / 2;
+        E.FX.add.push(u.x + Math.cos(a) * 0.32, top + 0.12 + Math.sin(a * 2) * 0.04, u.z + Math.sin(a) * 0.32, 0.13, 0.13, 0, 0, 3, 2.6, 1.2, 1, 0, 0, 0, 0);
+      }
+    }
+    if (b.includes('slow')) {
+      tint = [0.6, 0.8, 1.3];
+      if (E.rnd() < dt * 8) E.fxPart(u.x + E.rr(-0.3, 0.3), y + E.rr(0.2, 1.3), u.z + E.rr(-0.3, 0.3), 0, E.rr(-0.4, 0.2), 0, 0.6, 0.04, 0.8, 1.2, 2.4, { drag: 1 });
+    }
+    if (b.includes('burn')) {
+      if (E.rnd() < dt * 26) E.fxPart(u.x + E.rr(-0.25, 0.25), y + E.rr(0.2, 1.3), u.z + E.rr(-0.25, 0.25), E.rr(-0.2, 0.2), E.rr(0.6, 1.6), E.rr(-0.2, 0.2), E.rr(0.3, 0.6), 0.07, 3, 1.3, 0.3, { drag: 0.8, rise: 0.8 });
+      E.FX.add.push(u.x, y + 0.8, u.z, 1.4, 1.6, 0, 0, 1, 0.4, 0.1, 0.25, 2, 0, 0, 0);
+      tint = [1.4, 0.8, 0.6];
+    }
+    if (b.includes('shield')) {
+      const k = 0.75 + 0.25 * Math.sin(this.t * 5 + u.id);
+      E.FX.add.push(u.x, y + 0.85 * sc, u.z, 1.9 * sc, 2.1 * sc, 0, 0, 0.9 * k, 0.8 * k, 0.4 * k, 0.32, 2, 0, 0, 0);
+      E.FX.add.push(u.x, y + 0.06, u.z, 1.4, 1.4, 0, 0, 1.6, 1.3, 0.5, 0.35, 4, 0, 0.52, 1);
+    }
+    if (b.includes('bulwark')) E.FX.add.push(u.x, y + 0.05, u.z, 1.1, 1.1, 0, 0, 1.2, 0.9, 0.35, 0.18, 4, 0, 0.52, 1);
+    if ((b.includes('knock') || b.includes('charge')) && E.rnd() < dt * 30) E.fxDust(u.x, y + 0.1, u.z, 1, 0.5, { a: 0.4 });
+    if (b.includes('charge')) E.FX.add.push(u.x, y + 0.9, u.z, 1.8, 1.8, 0, 0, 1.6, 1.2, 0.5, 0.3, 2, 0, 0, 0);
+    e.tint = tint;
+  }
+
+  /** Firebomb shells in flight. */
+  private drawLobs(dt: number): void {
+    const E = this.E;
+    for (let i = this.lobs.length - 1; i >= 0; i--) {
+      const s = this.lobs[i]!;
+      s.t += dt;
+      const u = Math.min(1, s.t / s.T), ty = this.heightAt(s.x, s.z) + 0.1, dist = Math.hypot(s.x - s.x0, s.z - s.z0);
+      const x = s.x0 + (s.x - s.x0) * u, z = s.z0 + (s.z - s.z0) * u, y = s.y0 + (ty - s.y0) * u + (1.2 + dist * 0.25) * 4 * u * (1 - u);
+      const m = E._tm.compose(E._tv.set(x, y, z), E._tq.setFromAxisAngle(E._tz, s.t * 9), E._ts.set(1, 1, 1));
+      E.KIT.shell.put(m, 0, null);
+      E.FX.add.push(x, y + 0.1, z, 0.35, 0.35, 0, 0, 3.2, 1.5, 0.3, 1, 0, 0, 0, 0);
+      s.sm += dt * 30;
+      while (s.sm > 1) { s.sm -= 1; E.fxSmoke(x, y, z, E.rr(-0.1, 0.1), E.rr(0, 0.2), E.rr(-0.1, 0.1), E.rr(0.5, 0.9), 0.16, 0.3, 0.26, 0.25, 0.25, 0.32, { drag: 1 }); }
+      if (u >= 1) this.lobs.splice(i, 1);
+    }
+  }
+
+  /** Cinderfall: a warning on the ground and fire coming down from the sky. */
+  private drawFalls(dt: number): void {
+    const E = this.E;
+    for (let i = this.falls.length - 1; i >= 0; i--) {
+      const f = this.falls[i]!;
+      f.t += dt;
+      const u = Math.min(1, f.t / f.T), y = this.heightAt(f.x, f.z);
+      this.ring(f.x, f.z, f.r, [2.6, 0.9, 0.25], 0.5 + 0.5 * u, 40);
+      E.FX.add.push(f.x, y + 0.06, f.z, f.r * 2 * u, f.r * 2 * u, 0, 0, 2.2, 0.7, 0.2, 0.35, 4, 0, 0.52, 1);
+      const h = 22 * (1 - u * u), fx = f.x - 4 * (1 - u), fz = f.z + 3 * (1 - u);
+      E.FX.add.push(fx, y + h, fz, 0.9, 0.9, 0, 0, 4, 2, 0.6, 1, 0, 0, 0, 0);
+      E.FX.add.push(fx, y + h, fz, 3, 3, 0, 0, 1.4, 0.6, 0.15, 0.4, 2, 0, 0, 0);
+      E.FX.segs.push(fx, y + h, fz, 0.35, fx - 1.6, y + h + 7, fz + 1.2, 0, 2.6, 1.1, 0.3, 0.7);
+      if (E.rnd() < dt * 40) E.fxPart(fx, y + h, fz, E.rr(-0.5, 0.5), E.rr(0, 1), E.rr(-0.5, 0.5), 0.5, 0.08, 2.8, 1.2, 0.3, { drag: 1 });
+      if (u >= 1) this.falls.splice(i, 1);
+    }
+  }
+
+  /** A dotted ring on the ground. */
+  private ring(x: number, z: number, r: number, c: readonly number[], a: number, n = Math.max(24, Math.round(r * 9))): void {
+    const E = this.E;
+    for (let i = 0; i < n; i++) {
+      const t = (i / n) * Math.PI * 2 + this.t * 0.4, px = x + Math.cos(t) * r, pz = z + Math.sin(t) * r;
+      E.FX.add.push(px, this.heightAt(px, pz) + 0.1, pz, 0.14, 0.14, 0, 0, c[0], c[1], c[2], a, 0, 0, 0, 0);
+    }
+  }
+
+  private drawAim(a: Aim): void {
+    const ok = a.ok ? [1.6, 1.4, 0.6] : [2.2, 0.5, 0.35];
+    if (a.range > 0) this.ring(a.x, a.z, a.range, [1.2, 1.1, 0.7], 0.55);
+    if (a.at && a.radius) {
+      this.ring(a.at.x, a.at.z, a.radius, ok, 0.9);
+      this.E.FX.add.push(a.at.x, this.heightAt(a.at.x, a.at.z) + 0.06, a.at.z, a.radius * 2, a.radius * 2, 0, 0, ok[0]! * 0.5, ok[1]! * 0.5, ok[2]! * 0.5, 0.25, 4, 0, 0.52, 1);
+    } else if (a.at) this.ring(a.at.x, a.at.z, 0.45, ok, 0.9, 14);
+    else if (a.radius) this.ring(a.x, a.z, a.radius, ok, 0.8);
   }
 
   // ------------------------------------------------------------ overlay
