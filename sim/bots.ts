@@ -1,0 +1,602 @@
+// Bot players. Every few ticks each bot looks at the match and decides what
+// its hero should do, as commands. Those commands go through applyCommand like
+// anyone else's, so a bot can do nothing a person couldn't.
+//
+// The priorities, highest first:
+//   1. go home to heal when low (and stay until healed)
+//   2. fight an enemy hero when the fight looks winnable
+//   3. get out of an enemy tower's reach when nothing else is taking its shots
+//      (or finish the tower, if it's nearly down and nothing can stop us)
+//   4. step back from creeps that would wear it down
+//   5. last-hit enemy creeps, or get into range of one about to die
+//   6. hit an enemy tower that its creeps are tanking, or the core
+//   7. clear a pack of creeps with a spell when mana allows
+//   8. hit creeps attacking its tower, or any creeps when no enemy hero is near
+//   9. trade a blow with the enemy hero when it's safe
+//  10. otherwise stand behind its own creep wave (or by its own tower)
+//
+// Difficulty (shared/data/bots.ts) changes how often it decides, how well it
+// times last hits, when it retreats, and how keen it is to fight and cast.
+
+import { abilityDef, atLevel, type AbilityDef } from '../shared/data/abilities';
+import { BOT_LEVELS, type BotLevel, type BotTuning } from '../shared/data/bots';
+import { RULES } from '../shared/data/rules';
+import { armorMultiplier, unitDef } from '../shared/data/units';
+import type { Command, CommandEnvelope, PlayerId, PlayerState } from '../shared/protocol';
+import { TICK_RATE } from '../shared/protocol';
+import { rngChance, rngCreate, rngInt } from '../shared/rng';
+import { canLevel } from './abilities';
+import type { BotState, Unit } from './state';
+import { armor, attackDamage, isDisabled, maxHp, maxMana, moveSpeed } from './stats';
+import { edgeDist, findLive } from './units';
+import type { Ctx } from './world';
+
+/** How far a bot looks around itself for units. */
+const SIGHT = 14;
+/** Keep this much further than a tower's reach when backing off from it. */
+const TOWER_PAD = 1.5;
+
+export function newBot(seed: number, player: PlayerId, level: BotLevel): BotState {
+  return { player, level, rng: rngCreate((seed * 31 + player * 7919 + 17) >>> 0), next: 1 + player, lane: 0, retreating: false };
+}
+
+/** The commands every bot whose turn it is to think gives this tick. */
+export function botCommands(ctx: Ctx): CommandEnvelope[] {
+  const out: CommandEnvelope[] = [];
+  for (const b of ctx.state.bots) {
+    if (ctx.state.tick < b.next) continue;
+    const t = BOT_LEVELS[b.level];
+    b.next = ctx.state.tick + Math.max(1, Math.round(t.think * TICK_RATE)) + rngInt(b.rng, 0, 2);
+    const p = ctx.state.players.find((pl) => pl.id === b.player);
+    if (!p) continue;
+    for (const cmd of decide(ctx, b, p, t)) out.push({ player: p.id, cmd });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ the view
+
+interface View {
+  ctx: Ctx;
+  b: BotState;
+  t: BotTuning;
+  p: PlayerState;
+  me: Unit;
+  /** Lane waypoints, and which way along them is toward the enemy. */
+  lane: number[];
+  dir: 1 | -1;
+  foeHeroes: Unit[];
+  foeCreeps: Unit[];
+  allyCreeps: Unit[];
+  /** Every enemy structure still standing, wherever it is. */
+  foeStructures: Unit[];
+  allyTowers: Unit[];
+  /** Every enemy hero is dead: time to push. */
+  open: boolean;
+}
+
+function look(ctx: Ctx, b: BotState, t: BotTuning, p: PlayerState, me: Unit): View {
+  const v: View = {
+    ctx, b, t, p, me,
+    lane: ctx.state.map.lanes[b.lane]?.pts ?? [],
+    dir: me.team === 0 ? 1 : -1,
+    foeHeroes: [], foeCreeps: [], allyCreeps: [], foeStructures: [], allyTowers: [],
+    open: ctx.state.players.every((pl) => pl.team === me.team || !pl.heroKind || pl.hero === null),
+  };
+  for (const u of ctx.state.units) {
+    if (u.dead || u === me) continue;
+    const cat = unitDef(u.kind).category;
+    if (cat === 'structure') {
+      if (u.team !== me.team) v.foeStructures.push(u);
+      else if (u.kind === 'tower') v.allyTowers.push(u);
+      continue;
+    }
+    if (Math.hypot(u.x - me.x, u.z - me.z) > SIGHT) continue;
+    if (cat === 'hero') {
+      if (u.team !== me.team) v.foeHeroes.push(u);
+    } else (u.team === me.team ? v.allyCreeps : v.foeCreeps).push(u);
+  }
+  return v;
+}
+
+// ------------------------------------------------------------------ decisions
+
+function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] {
+  const out: Command[] = learn(p);
+  const me = p.hero === null ? undefined : findLive(ctx.state, p.hero);
+  if (!me || isDisabled(me)) return out;
+  // Don't interrupt a cast already under way.
+  if (me.castT > 0 || me.orders[0]?.t === 'cast') return out;
+
+  const v = look(ctx, b, t, p, me);
+  const act = (cmd: Command | null): Command[] => {
+    if (cmd && !redundant(me, cmd)) out.push(cmd);
+    return out;
+  };
+  const hpf = me.hp / maxHp(me);
+
+  // 1. Low on health: go home, and stay until healed.
+  if (hpf < t.retreatHp) b.retreating = true;
+  if (b.retreating && hpf >= t.returnHp) b.retreating = false;
+  if (b.retreating) {
+    const save = spell(v, 'escape');
+    if (save) return act(save);
+    const home = ctx.state.map.spawns[me.team]!;
+    return act(Math.hypot(me.x - home.x, me.z - home.z) > 2 ? { t: 'move', unit: me.id, x: home.x, z: home.z } : null);
+  }
+
+  // 2. A fight worth taking.
+  const foe = fightTarget(v);
+  if (foe) return act(spell(v, 'fight', foe) ?? { t: 'attack', unit: me.id, target: foe.id });
+
+  // 3. Out of reach of a tower that would shoot us, unless we can bring it down first.
+  const tower = threateningTower(v);
+  if (tower) {
+    if (canFinish(v, tower)) return act({ t: 'attack', unit: me.id, target: tower.id });
+    return act(stepBack(v, tower));
+  }
+
+  // 4. Creeps beating on us that would wear us down: give a little ground.
+  const hitters = v.foeCreeps.filter((c) => targetOf(c) === me.id);
+  if (hitters.length) {
+    let dps = 0;
+    for (const c of hitters) dps += attackDps(c, me);
+    if (me.hp / dps < 15) return act(laneMove(v, progress(v, me.x, me.z) - 1.5));
+  }
+
+  // 5. Last hits.
+  const lh = lastHit(v);
+  if (lh?.strike) return act({ t: 'attack', unit: me.id, target: lh.c.id });
+  if (lh) return act(besides(v, lh.c));
+
+  // 6. Structures our creeps are tanking.
+  const s = pushTarget(v);
+  if (s) return act(spell(v, 'push', s) ?? { t: 'attack', unit: me.id, target: s.id });
+
+  // 7. A pack worth a spell.
+  const farm = spell(v, 'farm');
+  if (farm) return act(farm);
+
+  // 8. Creeps at our tower, or a lane with no enemy hero to contest it: clear the wave.
+  const c = clearTarget(v);
+  if (c) return act({ t: 'attack', unit: me.id, target: c.id });
+
+  // 9. A free hit on the enemy hero.
+  const h = harassTarget(v);
+  if (h) return act({ t: 'attack', unit: me.id, target: h.id });
+
+  // 10. Hold a position behind our wave.
+  return act(position(v));
+}
+
+/** Spend skill points: the ultimate whenever possible, otherwise the lowest-levelled basic ability. */
+function learn(p: PlayerState): Command[] {
+  if (p.hero === null || p.points <= 0) return [];
+  const sim: PlayerState = { ...p, abilities: p.abilities.map((a) => ({ ...a })) };
+  const out: Command[] = [];
+  while (sim.points > 0) {
+    const order = [3, 0, 1, 2].filter((i) => canLevel(sim, i) === null);
+    if (!order.length) break;
+    const ult = order.includes(3) ? 3 : undefined;
+    const slot = ult ?? order.reduce((a, c) => (sim.abilities[c]!.level < sim.abilities[a]!.level ? c : a));
+    sim.abilities[slot]!.level++;
+    sim.points--;
+    out.push({ t: 'levelUp', unit: p.hero, slot });
+  }
+  return out;
+}
+
+/** True when the hero is already doing exactly this. */
+function redundant(me: Unit, cmd: Command): boolean {
+  const o = me.orders[0];
+  if (!o) return false;
+  if (cmd.t === 'attack') return o.t === 'attack' && o.target === cmd.target;
+  if (cmd.t === 'move') return o.t === 'move' && Math.hypot(o.x - cmd.x, o.z - cmd.z) < 1;
+  return false;
+}
+
+const targetOf = (u: Unit): number => {
+  const o = u.orders[0];
+  return o?.t === 'attack' ? o.target : u.atkPhase !== 0 ? u.atkTarget : 0;
+};
+
+const hpFrac = (u: Unit): number => u.hp / maxHp(u);
+const range = (u: Unit): number => unitDef(u.kind).attack?.range ?? 0;
+const dist = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** An enemy tower whose shots would reach `x, z` (with some margin). */
+function towerCovering(v: View, x: number, z: number, pad = TOWER_PAD): Unit | undefined {
+  return v.foeStructures.find((s) => s.kind === 'tower' && Math.hypot(s.x - x, s.z - z) - unitDef(s.kind).radius - unitDef(v.me.kind).radius <= range(s) + pad);
+}
+
+/** Allied creeps inside a tower's reach take its shots before a hero does. */
+function tanked(v: View, tower: Unit): boolean {
+  return v.allyCreeps.some((c) => edgeDist(c, tower) <= range(tower) - 0.3);
+}
+
+function threateningTower(v: View): Unit | undefined {
+  const s = towerCovering(v, v.me.x, v.me.z);
+  if (!s) return undefined;
+  return targetOf(s) === v.me.id || !tanked(v, s) ? s : undefined;
+}
+
+// ------------------------------------------------------------------ fights
+
+/** Burst we could deal right now: ready spells plus a few blows. */
+function burst(v: View, target: Unit): number {
+  let dmg = 3 * attackDamage(v.me) * armorMultiplier(armor(target));
+  v.p.abilities.forEach((a) => {
+    if (a.level === 0 || a.cd > 0) return;
+    const def = abilityDef(a.key);
+    if (def.targeting === 'passive' || v.me.mana < atLevel(def.mana, a.level)) return;
+    const d = def.values['damage'];
+    if (d) dmg += atLevel(d, a.level);
+  });
+  return dmg;
+}
+
+/** Damage per second `a` deals to `b` with its attacks. */
+function attackDps(a: Unit, b: Unit): number {
+  const atk = unitDef(a.kind).attack;
+  return atk ? (attackDamage(a, b) * armorMultiplier(armor(b))) / atk.interval : 0;
+}
+
+/** A hero's damage per second over the next few seconds: blows plus the spells it has ready. */
+function heroDps(ctx: Ctx, a: Unit, b: Unit): number {
+  let spells = 0;
+  const p = ctx.state.players.find((pl) => pl.hero === a.id);
+  for (const ab of p?.abilities ?? []) {
+    if (ab.level === 0 || ab.cd > 0) continue;
+    const def = abilityDef(ab.key), d = def.values['damage'];
+    if (d && def.targeting !== 'passive' && a.mana >= atLevel(def.mana, ab.level)) spells += atLevel(d, ab.level);
+  }
+  return attackDps(a, b) + spells / 4;
+}
+
+/**
+ * Seconds to kill `u`, with `heroes` and the creeps and towers of their side
+ * around joining in. Creeps count for half: they mostly fight each other.
+ */
+function timeToKill(v: View, u: Unit, heroes: Unit[], creeps: Unit[], towers: Unit[]): number {
+  let dps = 0;
+  for (const h of heroes) dps += heroDps(v.ctx, h, u);
+  for (const c of creeps) if (dist(c, u) < 5) dps += attackDps(c, u) * 0.5;
+  for (const t of towers) if (edgeDist(t, u) <= range(t) + 1) dps += attackDps(t, u);
+  // Healing at its own base works against us.
+  const home = v.ctx.state.map.spawns[u.team];
+  if (home && dist(home, u) <= RULES.fountainRadius) dps -= maxHp(u) * RULES.fountainHeal;
+  const shield = u.buffs.find((b) => b.key === 'shield')?.value ?? 0;
+  return dps > 0 ? (u.hp + shield) / dps : Infinity;
+}
+
+/**
+ * The enemy hero to fight now, or undefined if no fight is worth it: the one
+ * we'd kill soonest, if we'd kill it before it and its friends kill us.
+ */
+function fightTarget(v: View): Unit | undefined {
+  const { me, t } = v;
+  if (!v.foeHeroes.length) return undefined;
+  const reach = Math.max(range(me), ...v.p.abilities.map((a) => (a.level && a.cd === 0 ? abilityDef(a.key).range : 0))) + 2;
+  const ourTowers = v.ctx.state.units.filter((u) => u.kind === 'tower' && u.team === me.team && !u.dead);
+  const theirTowers = v.foeStructures.filter((s) => s.kind === 'tower');
+  let best: Unit | undefined, bestT = Infinity;
+  for (const h of v.foeHeroes) {
+    if (edgeDist(me, h) > reach) continue;
+    const ttk = timeToKill(v, h, [me], v.allyCreeps, ourTowers);
+    if (ttk < bestT) {
+      best = h;
+      bestT = ttk;
+    }
+  }
+  if (!best) return undefined;
+  // To fight it we stand where it stands: its towers reach us too.
+  const near = v.foeHeroes.filter((h) => dist(h, me) < 9);
+  const where = { ...me, x: best.x, z: best.z } as Unit;
+  const towersOnUs = theirTowers.filter((tw) => edgeDist(tw, where) <= range(tw) + 1);
+  const ourTtd = timeToKill(v, me, near, v.foeCreeps, towersOnUs);
+  return bestT * (1 + misjudgement(v)) < ourTtd * t.aggression ? best : undefined;
+}
+
+/** This bot's error in sizing up fights: drifts every few seconds, the same between thinks. */
+function misjudgement(v: View): number {
+  let h = (Math.floor(v.ctx.state.tick / 90) * 2654435761 + v.b.player * 97 + 13) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  return (h / 4294967296 * 2 - 1) * v.t.misjudge;
+}
+
+function harassTarget(v: View): Unit | undefined {
+  const { me, t } = v;
+  if (!t.harass || hpFrac(me) < 0.55 || !rngChance(v.b.rng, 0.3)) return undefined;
+  const ranged = range(me) > 2;
+  return v.foeHeroes.find((h) => {
+    if (edgeDist(me, h) > range(me) + 0.5 || towerCovering(v, h.x, h.z, 0)) return false;
+    // Hitting a hero turns its creeps on us; melee heroes only trade when few are near.
+    const guards = v.foeCreeps.filter((c) => dist(c, h) <= RULES.aggroRadius).length;
+    return ranged ? guards <= 3 && hpFrac(me) >= hpFrac(h) - 0.1 : guards <= 1;
+  });
+}
+
+// ------------------------------------------------------------------ spells
+
+type Why = 'fight' | 'farm' | 'push' | 'escape';
+
+/**
+ * A cast that helps with `why`, or null. Each ability knows when it's worth it.
+ * The first slot to say yes wins, ultimate first in a fight.
+ */
+function spell(v: View, why: Why, target?: Unit): Command | null {
+  const slots = why === 'fight' ? [3, 0, 1, 2] : [0, 1, 2, 3];
+  for (const i of slots) {
+    const a = v.p.abilities[i];
+    if (!a || a.level === 0 || a.cd > 0) continue;
+    const def = abilityDef(a.key);
+    if (def.targeting === 'passive' || v.me.mana < atLevel(def.mana, a.level)) continue;
+    const use = USES[a.key];
+    const cmd = use?.(v, why, def, a.level, i, target);
+    if (cmd && rngChance(v.b.rng, v.t.abilityUse)) return cmd;
+  }
+  return null;
+}
+
+type Use = (v: View, why: Why, def: AbilityDef, lvl: number, slot: number, target: Unit | undefined) => Command | null;
+
+/** Where a unit will be after `s` seconds, if the bot is good enough to lead it. */
+function lead(v: View, u: Unit, s: number): { x: number; z: number } {
+  if (!v.t.predict || u.anim !== 'move') return { x: u.x, z: u.z };
+  const d = moveSpeed(u) * s * 0.7;
+  return { x: u.x + Math.sin(u.facing) * d, z: u.z + Math.cos(u.facing) * d };
+}
+
+/** The biggest bunch of enemy creeps within `r` of one of them, near enough to reach. */
+function pack(v: View, r: number, reach: number): { x: number; z: number; n: number; id: number } | null {
+  let best: { x: number; z: number; n: number; id: number } | null = null;
+  for (const c of v.foeCreeps) {
+    if (dist(c, v.me) > reach || towerCovering(v, c.x, c.z, 0)) continue;
+    const n = v.foeCreeps.filter((o) => dist(o, c) <= r).length;
+    if (!best || n > best.n) best = { x: c.x, z: c.z, n, id: c.id };
+  }
+  return best;
+}
+
+/** Spend mana on creeps only with plenty left over, and never with an enemy hero around to punish it. */
+const spareMana = (v: View): boolean => v.me.mana > maxMana(v.me) * 0.6 && !v.foeHeroes.some((h) => dist(h, v.me) < 9);
+
+const USES: Record<string, Use> = {
+  shieldBash(v, why, def, _l, slot, t) {
+    if (why === 'fight' && t && edgeDist(v.me, t) <= def.range + 1.5) return { t: 'cast', unit: v.me.id, slot, target: t.id };
+    if (why === 'escape') {
+      const h = v.foeHeroes.find((e) => edgeDist(v.me, e) <= def.range);
+      if (h) return { t: 'cast', unit: v.me.id, slot, target: h.id };
+    }
+    return null;
+  },
+  rally(v, why, _d, _l, slot, t) {
+    const pressed = v.me.hp < maxHp(v.me) * 0.85;
+    if (why === 'fight' && t && (pressed || dist(t, v.me) < 4)) return { t: 'cast', unit: v.me.id, slot };
+    if (why === 'escape' && v.foeHeroes.some((h) => dist(h, v.me) < 6)) return { t: 'cast', unit: v.me.id, slot };
+    // Shield the wave while it tanks a tower.
+    if (why === 'push' && t && v.allyCreeps.filter((c) => dist(c, v.me) < 6).length >= 3) return { t: 'cast', unit: v.me.id, slot };
+    return null;
+  },
+  charge(v, why, def, _l, slot, t) {
+    if (why !== 'fight' || !t) return null;
+    const d = dist(t, v.me);
+    if (d < 2.5 || d > def.range) return null;
+    // Aim a little past the target, to run through it.
+    const k = Math.min(def.range, d + 1.5) / d;
+    const x = v.me.x + (t.x - v.me.x) * k, z = v.me.z + (t.z - v.me.z) * k;
+    if (towerCovering(v, x, z, 0) && burst(v, t) < t.hp) return null;
+    return { t: 'cast', unit: v.me.id, slot, x, z };
+  },
+  chainLightning(v, why, def, _l, slot, t) {
+    if (why === 'fight' && t && edgeDist(v.me, t) <= def.range + 1) return { t: 'cast', unit: v.me.id, slot, target: t.id };
+    if (why === 'farm' && spareMana(v)) {
+      const c = pack(v, def.radius ?? 4, def.range + 1);
+      if (c && c.n >= 3) return { t: 'cast', unit: v.me.id, slot, target: c.id };
+    }
+    return null;
+  },
+  firebomb(v, why, def, lvl, slot, t) {
+    if (why === 'fight' && t && dist(t, v.me) <= def.range + 1) {
+      const at = lead(v, t, def.castPoint + atLevel(def.values['delay']!, lvl));
+      return { t: 'cast', unit: v.me.id, slot, x: at.x, z: at.z };
+    }
+    if ((why === 'farm' && spareMana(v)) || why === 'push') {
+      const c = pack(v, def.radius ?? 2, def.range + 1);
+      if (c && c.n >= 3) return { t: 'cast', unit: v.me.id, slot, x: c.x, z: c.z };
+    }
+    return null;
+  },
+  callGuard(v, why, def, _l, slot, t) {
+    if ((why === 'fight' || why === 'push') && t && dist(t, v.me) < 9) {
+      // Drop them between us and the target, as far forward as the spell reaches.
+      const d = dist(t, v.me) || 1, k = Math.min(def.range, d) / d;
+      return { t: 'cast', unit: v.me.id, slot, x: v.me.x + (t.x - v.me.x) * k, z: v.me.z + (t.z - v.me.z) * k };
+    }
+    return null;
+  },
+  cinderfall(v, why, def, lvl, slot, t) {
+    if (why !== 'fight' || !t || dist(t, v.me) > def.range + 1) return null;
+    // Land it on someone who can't step out: stunned, slowed, or about to die anyway.
+    const stuck = t.buffs.some((b) => b.key === 'stun' || b.key === 'slow');
+    if (!stuck && hpFrac(t) > 0.5 && !v.t.predict) return null;
+    const at = lead(v, t, def.castPoint + atLevel(def.values['delay']!, lvl));
+    return { t: 'cast', unit: v.me.id, slot, x: at.x, z: at.z };
+  },
+};
+
+// ------------------------------------------------------------------ farming and pushing
+
+/** Integer hash: whether this bot fumbles the last hit on this creep is decided once, not re-rolled each think. */
+function fumbles(v: View, creep: Unit): boolean {
+  let h = (creep.id * 2654435761 + v.b.player * 40503 + 977) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  return h / 4294967296 >= v.t.lastHit;
+}
+
+/**
+ * A creep to last-hit: `strike` when a blow started now would land the
+ * killing hit, otherwise one that soon will be, to get into range of.
+ */
+function lastHit(v: View): { c: Unit; strike: boolean } | undefined {
+  const { me } = v, atk = unitDef(me.kind).attack!;
+  const towers = v.ctx.state.units.filter((u) => u.kind === 'tower' && u.team === me.team && !u.dead);
+  let strike: Unit | undefined, soon: Unit | undefined;
+  for (const c of v.foeCreeps) {
+    const gap = Math.max(0, edgeDist(me, c) - atk.range);
+    if (gap > 5 || fumbles(v, c)) continue;
+    const tw = towerCovering(v, c.x, c.z, 0);
+    if (tw && !tanked(v, tw)) continue;
+    // Damage the creep will take from our side before our blow lands.
+    const travel = gap / moveSpeed(me) + atk.windup + (atk.projectileSpeed ? Math.max(0, edgeDist(me, c)) / atk.projectileSpeed : 0);
+    let dps = 0;
+    for (const a of [...v.allyCreeps, ...towers]) if (targetOf(a) === c.id) dps += attackDps(a, c);
+    const hpAtHit = c.hp - dps * travel;
+    const blow = attackDamage(me) * armorMultiplier(armor(c));
+    if (hpAtHit <= blow && gap <= 2.5) {
+      if (!strike || c.hp < strike.hp) strike = c;
+    } else if (hpAtHit <= blow * 2.5 && gap > 0.2) {
+      if (!soon || c.hp < soon.hp) soon = c;
+    }
+  }
+  if (strike) return { c: strike, strike: true };
+  return soon ? { c: soon, strike: false } : undefined;
+}
+
+/** A spot just within attack range of `c`, on our side of it. */
+function besides(v: View, c: Unit): Command | null {
+  const d = dist(c, v.me) || 1, keep = range(v.me) + unitDef(c.kind).radius + unitDef(v.me.kind).radius - 0.2;
+  if (d <= keep) return null;
+  const k = (d - keep) / d;
+  return { t: 'move', unit: v.me.id, x: v.me.x + (c.x - v.me.x) * k, z: v.me.z + (c.z - v.me.z) * k };
+}
+
+/**
+ * A tower close to falling that we can take down alone, comfortably before it
+ * (and the creeps around) would take us down, with no enemy hero to interfere.
+ */
+function canFinish(v: View, tower: Unit): boolean {
+  const { me } = v;
+  if (v.ctx.invulnerable.has(tower.id) || v.foeHeroes.some((h) => dist(h, me) < 10)) return false;
+  const kill = (tower.hp + 1) / Math.max(1e-6, attackDps(me, tower)) + edgeDist(me, tower) / moveSpeed(me);
+  let dps = attackDps(tower, me);
+  for (const c of v.foeCreeps) if (dist(c, tower) < 8) dps += attackDps(c, me) * 0.5;
+  return kill < (me.hp / dps) * 0.5;
+}
+
+/**
+ * An enemy creep to hit even though it isn't a last hit: one attacking our
+ * tower, or any within reach when no enemy hero is around to punish us for
+ * pushing. The weakest first, so they drop quickly.
+ */
+function clearTarget(v: View): Unit | undefined {
+  const { me } = v;
+  const towers = v.ctx.state.units.filter((u) => u.kind === 'tower' && u.team === me.team && !u.dead);
+  const free = !v.foeHeroes.length;
+  let best: Unit | undefined;
+  for (const c of v.foeCreeps) {
+    if (edgeDist(me, c) > range(me) + 3) continue;
+    const tw = towerCovering(v, c.x, c.z, 0);
+    if (tw && !tanked(v, tw)) continue;
+    const sieging = towers.some((t) => targetOf(c) === t.id || edgeDist(c, t) <= range(t));
+    if (!free && !sieging) continue;
+    if (!best || c.hp < best.hp) best = c;
+  }
+  return best;
+}
+
+function pushTarget(v: View): Unit | undefined {
+  const { me } = v;
+  for (const s of v.foeStructures) {
+    if (v.ctx.invulnerable.has(s.id) || dist(s, me) > (v.open ? SIGHT : 10)) continue;
+    if (s.kind === 'tower' && !tanked(v, s)) continue;
+    // A tower with its hero beside it is a fight; the core can't hit back, so only our health matters.
+    const defended = v.foeHeroes.some((h) => dist(h, me) < 7 && hpFrac(h) > 0.3);
+    if (defended && (s.kind === 'tower' || hpFrac(me) < 0.5)) continue;
+    return s;
+  }
+  return undefined;
+}
+
+// ------------------------------------------------------------------ positioning
+
+/** How far along the lane a point is, in waypoints, counted toward the enemy. */
+function progress(v: View, x: number, z: number): number {
+  const pts = v.lane, n = pts.length / 2;
+  if (n < 2) return 0;
+  let bi = 0, bd = Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = (pts[2 * i]! - x) ** 2 + (pts[2 * i + 1]! - z) ** 2;
+    if (d < bd) {
+      bd = d;
+      bi = i;
+    }
+  }
+  // Refine onto the neighbouring segment it projects onto.
+  let f = bi;
+  for (const j of [bi - 1, bi]) {
+    if (j < 0 || j + 1 >= n) continue;
+    const ax = pts[2 * j]!, az = pts[2 * j + 1]!, dx = pts[2 * j + 2]! - ax, dz = pts[2 * j + 3]! - az;
+    const s = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz);
+    if (s >= 0 && s <= 1) f = j + s;
+  }
+  return v.dir === 1 ? f : n - 1 - f;
+}
+
+/** The point on the lane at a progress value (counted toward the enemy). */
+function laneAt(v: View, f: number): { x: number; z: number } {
+  const pts = v.lane, n = pts.length / 2;
+  if (n < 2) return { x: v.me.x, z: v.me.z };
+  const g = Math.max(0, Math.min(n - 1, v.dir === 1 ? f : n - 1 - f));
+  const i = Math.min(n - 2, Math.floor(g)), s = g - i;
+  return { x: pts[2 * i]! + (pts[2 * i + 2]! - pts[2 * i]!) * s, z: pts[2 * i + 1]! + (pts[2 * i + 3]! - pts[2 * i + 1]!) * s };
+}
+
+function laneMove(v: View, f: number): Command | null {
+  const p = laneAt(v, f);
+  return dist(p, v.me) > 1 ? { t: 'move', unit: v.me.id, x: p.x, z: p.z } : null;
+}
+
+/** Back off along the lane until out of the tower's reach. */
+function stepBack(v: View, tower: Unit): Command | null {
+  let f = progress(v, v.me.x, v.me.z);
+  for (let k = 0; k < 20; k++) {
+    f -= 0.5;
+    const p = laneAt(v, f);
+    if (Math.hypot(p.x - tower.x, p.z - tower.z) - unitDef(tower.kind).radius > range(tower) + TOWER_PAD + 1) break;
+  }
+  return laneMove(v, f);
+}
+
+/**
+ * Where to wait: a little behind our creeps' front line (further back for a
+ * ranged hero), or by our outermost tower when there are none. Never inside an
+ * enemy tower's reach that our creeps aren't tanking.
+ */
+function position(v: View): Command | null {
+  const { me } = v;
+  let front = -Infinity;
+  for (const c of v.allyCreeps) front = Math.max(front, progress(v, c.x, c.z));
+  const ranged = range(me) > 2;
+  let f: number;
+  // With the enemy hero dead, walk right up with the wave.
+  if (front > -Infinity) f = front - (v.open ? 0.3 : ranged ? 1.6 : 0.6);
+  else {
+    // No wave: wait just behind our outermost standing tower, or at home.
+    let tf = -Infinity;
+    for (const s of v.allyTowers) tf = Math.max(tf, progress(v, s.x, s.z));
+    const home = v.ctx.state.map.spawns[me.team]!;
+    f = tf > -Infinity ? tf - 1 : progress(v, home.x, home.z);
+  }
+  for (let k = 0; k < 40; k++) {
+    const p = laneAt(v, f), tw = towerCovering(v, p.x, p.z);
+    if (!tw || tanked(v, tw)) break;
+    f -= 0.5;
+  }
+  const p = laneAt(v, f);
+  // Busy hitting something close to where we want to be: let it carry on.
+  if (me.orders[0]?.t === 'attack' && dist(p, me) < 4) return null;
+  return dist(p, me) > 1.5 ? { t: 'move', unit: me.id, x: p.x, z: p.z } : null;
+}

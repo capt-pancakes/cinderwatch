@@ -11,6 +11,7 @@
 //   F5                    restart
 
 import { abilityDef, atLevel } from '../shared/data/abilities';
+import { BOT_LEVELS, isBotLevel, type BotLevel } from '../shared/data/bots';
 import { RULES } from '../shared/data/rules';
 import { unitDef, UNITS } from '../shared/data/units';
 import { damp, lerp } from '../shared/math';
@@ -28,10 +29,18 @@ const canvas = document.getElementById('gl') as HTMLCanvasElement;
 const status = document.getElementById('status') as HTMLElement;
 
 // `#hero=warden|stormcaller` skips the picker; `#level=N` starts the hero at level N (practice).
+// `#bot=easy|normal|hard|none` picks the opponent, `#foe=<hero>` the hero it plays (the other one by default).
+const isHero = (k: string | null): k is string => !!k && k in UNITS && !!unitDef(k).hero;
+const askedBot = hash.get('bot');
+const botArg: BotLevel | null = askedBot === 'none' ? null : isBotLevel(askedBot) ? askedBot : 'normal';
 const asked = hash.get('hero');
-const heroKind = asked && asked in UNITS && unitDef(asked).hero ? asked : await pickHero();
+const pick = isHero(asked) ? { hero: asked, bot: botArg } : await pickHero(botArg);
+const heroKind = pick.hero;
+const heroes = Object.keys(UNITS).filter(isHero);
+const foeKind = isHero(hash.get('foe')) ? hash.get('foe')! : (heroes.find((k) => k !== heroKind) ?? heroKind);
+const foe = pick.bot ? { hero: foeKind, bot: pick.bot } : null;
 // `#worker=1`: run the backend in its own thread, talking only by message.
-const bridge: Bridge = await createBridge(demoScenario(seed, heroKind, Number(hash.get('level')) || 1), hash.get('worker') === '1');
+const bridge: Bridge = await createBridge(demoScenario(seed, heroKind, Number(hash.get('level')) || 1, foe), hash.get('worker') === '1');
 const world = new World(bridge.map, Number(hash.get('biome')) || 0);
 
 // --------------------------------------------------- snapshots and events
@@ -277,8 +286,12 @@ function frame(now: number): void {
   const heroLine = hero ? '' : me?.respawnAt != null ? ` · respawning in ${Math.ceil((me.respawnAt - cur.tick) / TICK_RATE)} s` : '';
   hud.setBanner(cur.winner === null ? '' : cur.winner === me?.team ? 'VICTORY' : 'DEFEAT');
   const points = me && me.points > 0 ? ` · ${me.points} skill point${me.points > 1 ? 's' : ''}: click + or press L then Q/W/E/R` : '';
+  const rival = cur.players.find((p) => p.team !== me?.team && p.heroKind);
+  const score = rival
+    ? ` · kills ${me?.kills ?? 0} / deaths ${me?.deaths ?? 0} vs ${unitDef(rival.heroKind!).name}${rival.bot ? ` (${BOT_LEVELS[rival.bot].name} bot)` : ''}, level ${rival.level}${rival.hero === null && rival.respawnAt !== null ? `, back in ${Math.ceil((rival.respawnAt - cur.tick) / TICK_RATE)} s` : ''}`
+    : '';
   status.textContent =
-    `${clock} · gold ${me?.gold ?? 0} · last hits ${me?.lastHits ?? 0} · next wave in ${Math.ceil((nextWave - cur.tick) / TICK_RATE)} s${heroLine}${points}` +
+    `${clock} · gold ${me?.gold ?? 0} · last hits ${me?.lastHits ?? 0}${score} · next wave in ${Math.ceil((nextWave - cur.tick) / TICK_RATE)} s${heroLine}${points}` +
     `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom` +
     (cur.winner === null ? '' : '\nReload the page to play again.');
 }

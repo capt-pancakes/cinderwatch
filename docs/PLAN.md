@@ -277,7 +277,34 @@ Delivered as planned, with these differences:
 - **Debug flags:** `#hero=warden|stormcaller` skips the picker; `#level=N` starts the hero at level N with its points unspent.
 - **Tests:** each ability has a backend test in `sim/abilities.test.ts`, as do levels, XP and casting rules.
 
-### M4: Bots and the full map (large)
+### M4: Bots and the full map (large) — in progress
+Part 1, bots on the one-lane map, is done:
+- **Bots are backend players** (`sim/bots.ts`). Every few ticks a bot reads the state and decides; its decisions are ordinary commands that go through `applyCommand`, so a bot can do nothing a person couldn't, and matches with bots stay deterministic. Each bot has its own random numbers in `state.bots`.
+- **What a bot does**, in priority order:
+  1. Goes home to heal when low.
+  2. Fights an enemy hero when it expects to kill it before it dies. The estimate counts damage per second from both sides' heroes, ready spells, creeps and towers, and fountain healing.
+  3. Backs out of enemy tower range unless creeps are tanking, or finishes a tower that's nearly down.
+  4. Gives ground to creeps that would wear it down.
+  5. Last-hits, timing the blow against the damage the creep is already taking, and moves into range of creeps about to die.
+  6. Hits towers its creeps are tanking, and the core.
+  7. Clears packs with spells.
+  8. Defends its towers from creeps, and clears waves when no enemy hero is near.
+  9. Trades blows with the enemy hero when it's safe.
+  10. Otherwise stands behind its own wave.
+
+  Each ability has a rule for when it is worth casting.
+- **Difficulty** (`shared/data/bots.ts`): easy, normal and hard differ in reaction time, last-hit success, retreat threshold, how badly they misjudge fights, how often they use abilities, harassment, and leading targets with delayed spells. In simulated games, hard beats easy.
+- **Match rules added so games end:**
+  - Creeps deal half damage to structures, so taking a tower takes a hero.
+  - Waves grow 10% stronger every 5 minutes.
+  - A side with no towers left faces mega waves (×1.5, plus a footman).
+
+  Simulated bot-vs-bot games end in about 13–35 minutes.
+- **Frontend:** the hero picker also picks the opponent (easy, normal or hard bot, or nobody), and the status line shows kills, deaths and the opponent's level. Flags: `#bot=easy|normal|hard|none`, `#foe=<hero>`.
+- **Known imbalance:** the Stormcaller clears and pushes far better than the Warden. A Warden can win the kills and still lose the lane. Hero balance, items or a gold sink belong in M5.
+
+Still to do in M4: three lanes, river and jungle camps; fog of war and a minimap; scaling up to 3v3.
+
 - Bot heroes:
   - laning (last hits, keeping range, respecting towers)
   - retreating on low HP

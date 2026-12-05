@@ -8,6 +8,7 @@ import type { MapSpec } from '../shared/map/spec';
 import type { CommandEnvelope, PlayerId, SimEvent, Snapshot, Team } from '../shared/protocol';
 import { TICK } from '../shared/protocol';
 import { rngCreate } from '../shared/rng';
+import type { BotLevel } from '../shared/data/bots';
 import { MAX_LEVEL, RULES } from '../shared/data/rules';
 import { hashState } from './hash';
 import { STATE_VERSION, type State } from './state';
@@ -16,6 +17,7 @@ import { separate, updateProjectiles } from './systems/physics';
 import { updateUnits } from './systems/units';
 import { buildIndex } from './spatial';
 import { auras, freshAbilities, landEffects, tickHeroes } from './abilities';
+import { botCommands, newBot } from './bots';
 import { updateBuffs } from './buffs';
 import { maxHp, maxMana } from './stats';
 import { computeInvulnerable, expireSummons, regen, removeDead, spawnUnit, type UnitSpawn } from './units';
@@ -29,8 +31,11 @@ export interface SimConfig {
   seed: number;
   map: MapSpec;
   /** `hero`: the kind of hero the player plays. It appears at the team's spawn at tick 0. */
-  /** `level`: start the hero at this level, with its skill points unspent (for tests and practice). */
-  players?: { id: PlayerId; team: Team; hero?: string; level?: number }[];
+  /**
+   * `level`: start the hero at this level, with its skill points unspent (for tests and practice).
+   * `bot`: the backend plays this player, at this difficulty.
+   */
+  players?: { id: PlayerId; team: Team; hero?: string; level?: number; bot?: BotLevel }[];
   /**
    * Extra units on the field at tick 0, after the map's structures and the
    * players' heroes. A hero owned by a player becomes that player's hero.
@@ -64,10 +69,12 @@ export function createSim(config: SimConfig): Sim {
     units: [],
     projectiles: [],
     players: (config.players ?? [{ id: 0, team: 0 }]).map((p) => ({
-      id: p.id, team: p.team, heroKind: p.hero ?? null, hero: null, respawnAt: null, gold: 0, lastHits: 0,
+      id: p.id, team: p.team, heroKind: p.hero ?? null, hero: null, respawnAt: null, gold: 0, lastHits: 0, kills: 0, deaths: 0,
       ...startLevel(p.hero ? (p.level ?? 1) : 1, !!p.hero), abilities: p.hero ? freshAbilities(p.hero) : [],
+      bot: p.bot ?? null,
     })),
     effects: [],
+    bots: (config.players ?? []).filter((p) => p.bot).map((p) => newBot(config.seed, p.id, p.bot!)),
     winner: null,
   };
   // Spawn events before tick 1 aren't reported: the first snapshot shows the units.
@@ -122,6 +129,9 @@ function wrap(state: State, world: World): Sim {
       const ctx = makeCtx(state, world);
       // Once a core has fallen the match is over: time stops for everyone.
       if (state.winner === null) {
+        // Bots decide from the state as it stands, and their commands go
+        // through the same front door as everyone else's.
+        for (const env of botCommands(ctx)) applyCommand(ctx, env);
         for (const env of commands) applyCommand(ctx, env);
         spawnWaves(ctx);
         respawnHeroes(ctx);

@@ -1,8 +1,19 @@
-// The match the page starts: you, as the hero you picked, on the one-lane map.
+// The match the page starts: you, as the hero you picked, on the one-lane map,
+// against a bot (or nobody).
 
+import type { BotLevel } from '../shared/data/bots';
 import { laneMap } from '../shared/map/lane';
 import type { SimConfig } from '../sim';
 
-export function demoScenario(seed: number, hero = 'warden', level = 1): SimConfig {
-  return { seed, map: laneMap(seed), players: [{ id: 0, team: 0, hero, level }] };
+export interface Opponent {
+  hero: string;
+  bot: BotLevel;
+}
+
+export function demoScenario(seed: number, hero = 'warden', level = 1, foe: Opponent | null = null): SimConfig {
+  return {
+    seed,
+    map: laneMap(seed),
+    players: [{ id: 0, team: 0, hero, level }, ...(foe ? [{ id: 1, team: 1 as const, hero: foe.hero, bot: foe.bot }] : [])],
+  };
 }

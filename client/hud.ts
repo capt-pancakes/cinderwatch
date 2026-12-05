@@ -4,6 +4,7 @@
 // It only reads snapshots and calls back into main.ts; it never talks to the backend.
 
 import { abilityDef, abilityText, atLevel, maxAbilityLevel } from '../shared/data/abilities';
+import { BOT_LEVELS, type BotLevel } from '../shared/data/bots';
 import { abilityLevelCap, MAX_LEVEL, RULES } from '../shared/data/rules';
 import { UNITS, unitDef } from '../shared/data/units';
 import type { PlayerState, UnitState } from '../shared/protocol';
@@ -186,14 +187,33 @@ export class Hud {
   }
 }
 
-/** The hero picker: resolves with the chosen hero kind. */
-export function pickHero(): Promise<string> {
+export interface Pick {
+  hero: string;
+  /** The opponent's difficulty, or null for an empty enemy side. */
+  bot: BotLevel | null;
+}
+
+/** The hero picker: resolves with the chosen hero and opponent. `bot` is the opponent selected at first. */
+export function pickHero(bot: BotLevel | null = 'normal'): Promise<Pick> {
   const heroes = Object.entries(UNITS).filter(([, d]) => 'hero' in d && d.hero);
   return new Promise((resolve) => {
+    document.getElementById('load')?.remove(); // the picker has its own title
     const wrap = el('div', 'picker');
     document.body.appendChild(wrap);
     el('h1', '', wrap).textContent = 'Cinderwatch';
-    el('p', 'dim', wrap).textContent = 'Choose your hero';
+    el('p', 'dim', wrap).textContent = 'Choose your opponent, then your hero';
+    const foes = el('div', 'picker-foes', wrap);
+    const options: [BotLevel | null, string][] = [...(Object.keys(BOT_LEVELS) as BotLevel[]).map((k): [BotLevel, string] => [k, `${BOT_LEVELS[k].name} bot`]), [null, 'Nobody']];
+    const buttons = options.map(([level, label]) => {
+      const b = el('button', 'picker-foe', foes);
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        bot = level;
+        buttons.forEach((o, i) => o.classList.toggle('on', options[i]![0] === bot));
+      });
+      b.classList.toggle('on', level === bot);
+      return b;
+    });
     const row = el('div', 'picker-row', wrap);
     for (const [key, d] of heroes) {
       const card = el('button', 'picker-card', row);
@@ -203,7 +223,7 @@ export function pickHero(): Promise<string> {
       list.textContent = (d as { hero: { abilities: readonly string[] } }).hero.abilities.map((a, i) => `${KEYS[i]} ${abilityDef(a).name}`).join(' · ');
       card.addEventListener('click', () => {
         wrap.remove();
-        resolve(key);
+        resolve({ hero: key, bot });
       });
     }
   });

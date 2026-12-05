@@ -1,6 +1,7 @@
 // A unit's stats as they stand: base stats, plus hero level growth, plus buffs.
 // Everything that needs a number a level or a buff can change asks here.
 
+import { RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
 import type { Unit } from './state';
 
@@ -8,7 +9,7 @@ const grown = (u: Unit, base: number, per: number): number => base + per * Math.
 
 export function maxHp(u: Unit): number {
   const def = unitDef(u.kind);
-  return def.hero ? grown(u, def.hp, def.hero.growth.hp) : def.hp;
+  return def.hero ? grown(u, def.hp, def.hero.growth.hp) : def.hp * u.power;
 }
 
 export function maxMana(u: Unit): number {
@@ -26,9 +27,12 @@ export function manaRegen(u: Unit): number {
   return h ? grown(u, h.manaRegen, h.growth.manaRegen) : 0;
 }
 
-export function attackDamage(u: Unit): number {
+/** Damage per blow; against `target` if given (creeps do less to structures). */
+export function attackDamage(u: Unit, target?: Unit): number {
   const def = unitDef(u.kind), base = def.attack?.damage ?? 0;
-  return def.hero ? grown(u, base, def.hero.growth.damage) : base;
+  if (def.hero) return grown(u, base, def.hero.growth.damage);
+  const siege = target && def.category === 'creep' && unitDef(target.kind).category === 'structure' ? RULES.creepVsStructure : 1;
+  return base * u.power * siege;
 }
 
 export function armor(u: Unit): number {

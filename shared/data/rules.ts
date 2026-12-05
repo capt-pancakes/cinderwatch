@@ -6,6 +6,16 @@ export const RULES = {
   waveInterval: 30,
   /** Each wave, in spawn order. */
   wave: ['footman', 'footman', 'footman', 'archer'],
+  /** Creeps' health and damage grow by this fraction every `waveGrowthEvery` seconds... */
+  waveGrowth: 0.1,
+  waveGrowthEvery: 300,
+  /**
+   * ...and once a team has lost all its towers, the waves sent against it are
+   * mega waves: stronger by this factor, with an extra footman. It ends stalemates.
+   */
+  megaPower: 1.5,
+  /** Creeps hit structures for this fraction of their damage: taking a tower takes a hero. */
+  creepVsStructure: 0.5,
   /** Seconds a dead hero waits before reappearing at its base, plus `respawnPerLevel` for each hero level. */
   respawn: 6,
   respawnPerLevel: 1.5,

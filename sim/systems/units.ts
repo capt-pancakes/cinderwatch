@@ -170,12 +170,13 @@ function runAttack(ctx: Ctx, u: Unit, a: AttackDef): void {
   // The windup is over: the blow lands or the projectile flies.
   const t = findLive(ctx.state, u.atkTarget);
   if (t && edgeDist(u, t) <= a.range + RANGE_GRACE) {
+    const dmg = attackDamage(u, t);
     if (a.projectileSpeed) {
       const id = ctx.state.nextId++;
-      ctx.state.projectiles.push({ id, src: u.id, team: u.team, owner: u.owner, target: t.id, x: u.x, z: u.z, tx: t.x, tz: t.z, speed: a.projectileSpeed, damage: attackDamage(u), kind: a.kind });
+      ctx.state.projectiles.push({ id, src: u.id, team: u.team, owner: u.owner, target: t.id, x: u.x, z: u.z, tx: t.x, tz: t.z, speed: a.projectileSpeed, damage: dmg, kind: a.kind });
       ctx.events.push({ t: 'launch', src: u.id, proj: id });
     } else {
-      dealDamage(ctx, u, t, attackDamage(u), a.kind);
+      dealDamage(ctx, u, t, dmg, a.kind);
     }
   }
   u.atkPhase = ATK_BACKSWING;

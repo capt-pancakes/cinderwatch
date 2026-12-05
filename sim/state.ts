@@ -1,6 +1,7 @@
 import type { AnimState, DamageKind, EntityId, PlayerId, PlayerState, Team } from '../shared/protocol';
 import type { MapSpec } from '../shared/map/spec';
 import type { RngState } from '../shared/rng';
+import type { BotLevel } from '../shared/data/bots';
 
 /**
  * The backend's entire state. Plain data only: no class instances, no
@@ -23,10 +24,26 @@ export interface State {
   players: PlayerState[];
   /** Ability effects waiting to land (a lobbed bomb, a fall of fire). */
   effects: Effect[];
+  /** The bot players' private state, in player order. See sim/bots.ts. */
+  bots: BotState[];
   winner: Team | null;
 }
 
-export const STATE_VERSION = 4;
+export const STATE_VERSION = 5;
+
+/** What a bot remembers between decisions. */
+export interface BotState {
+  player: PlayerId;
+  level: BotLevel;
+  /** Its own random numbers, so adding a bot doesn't change anything else in the match. */
+  rng: RngState;
+  /** The tick of its next decision. */
+  next: number;
+  /** The lane it plays. */
+  lane: number;
+  /** Going home to heal; stays set until healed. */
+  retreating: boolean;
+}
 
 /**
  * Something on a unit for a while. One struct for every kind, keyed by `key`;
@@ -113,6 +130,8 @@ export interface Unit {
 
   /** Heroes: their level. 0 for everything else. */
   level: number;
+  /** Creeps: health and damage multiplier (waves grow stronger as the match goes on). 1 for everything else. */
+  power: number;
   mana: number;
   buffs: Buff[];
   /** Time left before the cast in progress goes off; 0 when not casting. */

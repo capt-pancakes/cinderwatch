@@ -4,6 +4,8 @@
 // JSON-serializable data: one day these exact types travel over a network.
 // See docs/PLAN.md, sections 2 and 4.
 
+import type { BotLevel } from './data/bots';
+
 export type EntityId = number;
 export type PlayerId = number;
 export type Team = 0 | 1;
@@ -114,6 +116,9 @@ export interface PlayerState {
   gold: number;
   /** Creeps (and other units) this player's hero landed the killing blow on. */
   lastHits: number;
+  /** Enemy heroes this player's units killed, and times this player's hero died. */
+  kills: number;
+  deaths: number;
   /** Hero experience and level. They survive the hero's death. */
   xp: number;
   level: number;
@@ -121,6 +126,8 @@ export interface PlayerState {
   points: number;
   /** The hero's abilities, in slot order Q, W, E, R. */
   abilities: AbilityState[];
+  /** A bot's difficulty, or null for a person. */
+  bot: BotLevel | null;
 }
 
 /** What the frontend sees after each tick. */

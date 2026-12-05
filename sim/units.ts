@@ -18,6 +18,8 @@ export interface UnitSpawn {
   facing?: number;
   tier?: number;
   orders?: Order[];
+  /** Creeps: health and damage multiplier. Default 1. */
+  power?: number;
 }
 
 export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit {
@@ -34,6 +36,7 @@ export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit 
     facing: s.facing ?? 0,
     hp: def.hp,
     level: def.hero ? (player?.level ?? 1) : 0,
+    power: s.power ?? 1,
     mana: 0,
     buffs: [],
     castT: 0,
@@ -138,6 +141,11 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
     p.gold += bounty;
     p.lastHits++;
     ctx.events.push({ t: 'gold', player: p.id, amount: bounty, x: dst.x, z: dst.z });
+  }
+  if (def.category === 'hero') {
+    const victim = ctx.state.players.find((pl) => pl.hero === dst.id);
+    if (victim) victim.deaths++;
+    if (p && p.team !== dst.team) p.kills++;
   }
   shareXp(ctx, dst);
   if (dst.kind === 'core' && ctx.state.winner === null) {
