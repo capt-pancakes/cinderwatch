@@ -42,25 +42,51 @@ for (const mode of ['page', 'worker']) {
     const h = s?.units.find((u) => u.id === s.players[0]?.hero);
     return h ? [h.x, h.z] : null;
   });
+  // A probe that adds up the game time the page's frames allow: like
+  // client/main.ts, each frame counts its real time, capped at 0.1 s.
+  const startTick = await page.evaluate(() => {
+    const p = (window.__probe = { frames: 0, budget: 0 });
+    let last = performance.now();
+    const f = (now) => {
+      p.frames++;
+      p.budget += Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+    return window.__cw?.latest()?.tick ?? -1;
+  });
   const before = await heroPos();
   await page.mouse.click(760, 520, { button: 'right' });
   await page.waitForTimeout(Math.max(1000, (seconds - 1) * 1000));
   const after = await heroPos();
   const tick = await page.evaluate(() => window.__cw?.latest()?.tick ?? -1);
+  const probe = await page.evaluate(() => window.__probe);
   if (shot && mode === 'page') await page.screenshot({ path: shot });
   await page.close();
 
   if (!before || !after) errors.push('no hero in the snapshot');
   else if (Math.hypot(after[0] - before[0], after[1] - before[1]) < 1) errors.push(`hero did not move after a right-click: ${before} -> ${after}`);
-  // The tab may be throttled in CI, so only ask for a fraction of real-time ticks.
-  const minTicks = Math.floor(seconds * 30 * 0.25);
-  if (tick < minTicks) errors.push(`backend reached tick ${tick} after ${seconds}s, expected at least ${minTicks}`);
+  const ran = tick - startTick;
+  if (mode === 'page') {
+    // The backend runs on the page's frame clock, so how far it gets depends on
+    // how fast the machine draws (slow on CI's software WebGL). Check it kept
+    // up with the frames actually drawn, whatever their speed.
+    const allowed = probe.budget * 30;
+    const minTicks = Math.floor(allowed * 0.8) - 2;
+    if (probe.frames < 5) errors.push(`only ${probe.frames} frames drawn in ${seconds}s`);
+    else if (ran < minTicks) errors.push(`backend ran ${ran} ticks over ${probe.frames} frames, expected at least ${minTicks} (${allowed.toFixed(0)} allowed)`);
+  } else {
+    // The worker keeps its own clock; the tab may be throttled in CI, so only ask for a fraction of real time.
+    const minTicks = Math.floor(seconds * 30 * 0.25);
+    if (ran < minTicks) errors.push(`backend ran ${ran} ticks in ${seconds}s, expected at least ${minTicks}`);
+  }
 
   if (errors.length) {
     failed = true;
     console.error(`[${mode}] ` + errors.join(`\n[${mode}] `));
   } else {
-    console.log(`[${mode}] ok: tick ${tick}, hero walked ${before?.map((v) => v.toFixed(1))} -> ${after?.map((v) => v.toFixed(1))}`);
+    console.log(`[${mode}] ok: ${ran} ticks${mode === 'page' ? ` over ${probe.frames} frames (${(probe.budget * 30).toFixed(0)} allowed)` : ''}, hero walked ${before?.map((v) => v.toFixed(1))} -> ${after?.map((v) => v.toFixed(1))}`);
   }
 }
 
