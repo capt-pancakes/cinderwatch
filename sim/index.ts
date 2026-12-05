@@ -81,7 +81,7 @@ export function createSim(config: SimConfig): Sim {
       bot: p.bot ?? null,
     })),
     effects: [],
-    bots: (config.players ?? []).filter((p) => p.bot).map((p) => newBot(config.seed, p.id, p.bot!, Math.floor(config.map.lanes.length / 2))),
+    bots: botLanes(config).map(([p, lane]) => newBot(config.seed, p.id, p.bot!, lane)),
     winner: null,
     ...(config.viewer === undefined ? {} : { viewer: config.viewer }),
   };
@@ -92,6 +92,27 @@ export function createSim(config: SimConfig): Sim {
   for (const p of state.players) spawnHero(ctx, p.id);
   for (const s of config.units ?? []) spawnUnit(state, s, ctx.events);
   return wrap(state, world);
+}
+
+/**
+ * Which lane each bot plays: people are assumed to go mid; each team's bots
+ * fill mid, top, then bottom, in player order, doubling up once all are taken.
+ */
+function botLanes(config: SimConfig): [NonNullable<SimConfig['players']>[number], number][] {
+  const lanes = config.map.lanes.length, mid = Math.floor(lanes / 2);
+  const order = [mid, ...Array.from({ length: lanes }, (_, i) => i).filter((i) => i !== mid)];
+  const out: [NonNullable<SimConfig['players']>[number], number][] = [];
+  for (const team of [0, 1]) {
+    const mine = (config.players ?? []).filter((p) => p.team === team);
+    const taken = mine.filter((p) => !p.bot && p.hero).map(() => mid);
+    for (const p of mine) {
+      if (!p.bot) continue;
+      const lane = order.find((l) => !taken.includes(l)) ?? order[taken.length % order.length] ?? 0;
+      taken.push(lane);
+      out.push([p, lane]);
+    }
+  }
+  return out.sort((a, b) => a[0].id - b[0].id);
 }
 
 function startLevel(want: number, hero: boolean): { xp: number; level: number; points: number } {

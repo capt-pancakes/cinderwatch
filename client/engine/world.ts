@@ -292,7 +292,7 @@ export class World {
       tex.needsUpdate = true;
       this.fog = { want: f.data, shown: Float32Array.from(f.data), tex, grid: f };
       this.E.SH.uFog.value = tex;
-      this.E.SH.uFogP.value.set(f.x0, f.z0, 1 / (f.w * f.cell), 0.32);
+      this.E.SH.uFogP.value.set(f.x0, f.z0, 1 / (f.w * f.cell), 0.42);
     }
     this.fog.want = f.data;
   }

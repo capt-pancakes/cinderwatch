@@ -4,7 +4,7 @@ A single-player MOBA, in progress, built on the renderer, models and sound of th
 
 The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The original tower defense is kept, still playable, in [`legacy/`](legacy/README.md).
 
-**Status: milestone M3 done, M4 under way: you can now play against a bot on the full map.** Pick the Warden or the Stormcaller and an easy, normal or hard bot opponent, then fight it out across three lanes, a river and a jungle. Creep waves come from both bases, each lane has two towers per side, and each side has a core. Neutral camps of wolves, spiders and golems fight back when attacked. There are last-hit and jungle gold, levels up to 12, and four abilities per hero. You only see what your side's units can see; the rest is fog, and a minimap shows the whole map. Everything is drawn with the Cinderwatch renderer. Destroy the enemy core. 3v3 with bots is next.
+**Status: milestone M4 ready for playtesting: play 1v1 against a bot, or 3v3 with two bot allies, on the full map.** Pick the Warden or the Stormcaller, the match size and the bots' difficulty (easy, normal or hard), then fight it out across three lanes, a river and a jungle. Creep waves come from both bases, each lane has two towers per side, and each side has a core. Neutral camps of wolves, spiders and golems fight back when attacked. There are last-hit and jungle gold, levels up to 12, and four abilities per hero. You only see what your side's units can see; the rest is fog, and a minimap shows the whole map. Everything is drawn with the Cinderwatch renderer. Destroy the enemy core.
 
 | Input | Action |
 | --- | --- |
@@ -50,7 +50,7 @@ npm test           # unit tests only
 npm run smoke      # load dist/index.html in headless Chromium and fail on errors (needs playwright)
 ```
 
-URL flags: `#seed=N` fixes the match seed, `#map=lane` plays the one-lane map, `#hero=warden|stormcaller` skips the hero picker, `#level=N` starts the hero at level N, `#bot=easy|normal|hard|none` picks the opponent and `#foe=warden|stormcaller` its hero, `#worker=1` runs the backend in a Web Worker, `#biome=N` picks the look, `#cam=x,z,zoom` pins the camera and `#ff=seconds` fast-forwards (the last two are for screenshots).
+URL flags: `#seed=N` fixes the match seed, `#map=lane` plays the one-lane map, `#hero=warden|stormcaller` skips the hero picker, `#level=N` starts the hero at level N, `#bot=easy|normal|hard|none` picks the bots' difficulty, `#foe=warden|stormcaller` the enemy's hero and `#size=3` plays 3v3, `#worker=1` runs the backend in a Web Worker, `#biome=N` picks the look, `#cam=x,z,zoom` pins the camera and `#ff=seconds` fast-forwards (the last two are for screenshots).
 
 ## License
 

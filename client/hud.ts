@@ -189,19 +189,33 @@ export class Hud {
 
 export interface Pick {
   hero: string;
-  /** The opponent's difficulty, or null for an empty enemy side. */
+  /** The bots' difficulty, or null for an empty enemy side. */
   bot: BotLevel | null;
+  /** Heroes per side: 1 (you against one bot) or 3 (you and two bots against three). */
+  size: 1 | 3;
 }
 
 /** The hero picker: resolves with the chosen hero and opponent. `bot` is the opponent selected at first. */
-export function pickHero(bot: BotLevel | null = 'normal'): Promise<Pick> {
+export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1): Promise<Pick> {
   const heroes = Object.entries(UNITS).filter(([, d]) => 'hero' in d && d.hero);
   return new Promise((resolve) => {
     document.getElementById('load')?.remove(); // the picker has its own title
     const wrap = el('div', 'picker');
     document.body.appendChild(wrap);
     el('h1', '', wrap).textContent = 'Cinderwatch';
-    el('p', 'dim', wrap).textContent = 'Choose your opponent, then your hero';
+    el('p', 'dim', wrap).textContent = 'Choose the match and your opponents, then your hero';
+    const sizes = el('div', 'picker-foes', wrap);
+    const sizeOptions: [1 | 3, string][] = [[1, '1 v 1'], [3, '3 v 3, with two bot allies']];
+    const sizeButtons = sizeOptions.map(([n, label]) => {
+      const b = el('button', 'picker-foe', sizes);
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        size = n;
+        sizeButtons.forEach((o, i) => o.classList.toggle('on', sizeOptions[i]![0] === size));
+      });
+      b.classList.toggle('on', n === size);
+      return b;
+    });
     const foes = el('div', 'picker-foes', wrap);
     const options: [BotLevel | null, string][] = [...(Object.keys(BOT_LEVELS) as BotLevel[]).map((k): [BotLevel, string] => [k, `${BOT_LEVELS[k].name} bot`]), [null, 'Nobody']];
     const buttons = options.map(([level, label]) => {
@@ -223,7 +237,7 @@ export function pickHero(bot: BotLevel | null = 'normal'): Promise<Pick> {
       list.textContent = (d as { hero: { abilities: readonly string[] } }).hero.abilities.map((a, i) => `${KEYS[i]} ${abilityDef(a).name}`).join(' · ');
       card.addEventListener('click', () => {
         wrap.remove();
-        resolve({ hero: key, bot });
+        resolve({ hero: key, bot, size });
       });
     }
   });

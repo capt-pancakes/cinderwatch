@@ -277,7 +277,7 @@ Delivered as planned, with these differences:
 - **Debug flags:** `#hero=warden|stormcaller` skips the picker; `#level=N` starts the hero at level N with its points unspent.
 - **Tests:** each ability has a backend test in `sim/abilities.test.ts`, as do levels, XP and casting rules.
 
-### M4: Bots and the full map (large) — in progress
+### M4: Bots and the full map (large) — ready for playtesting
 Part 1, bots on the one-lane map, is done:
 - **Bots are backend players** (`sim/bots.ts`). Every few ticks a bot reads the state and decides; its decisions are ordinary commands that go through `applyCommand`, so a bot can do nothing a person couldn't, and matches with bots stay deterministic. Each bot has its own random numbers in `state.bots`.
 - **What a bot does**, in priority order:
@@ -323,7 +323,26 @@ Part 3, fog of war and a minimap, is done:
 - **Frontend:** the world and water shaders darken and desaturate fogged ground from a world-space texture. The fog clears fast and settles back slowly. Units that leave sight just vanish. The minimap, bottom left, shows lanes, the river, forest, camps, every unit you can see, the fog, and the camera's view. Left-click or drag looks, right-click moves the hero (or attack-moves after A).
 - **Not yet:** trees don't block sight, and there are no wards.
 
-Still to do in M4: scaling up to 3v3.
+Part 4, 3v3, is done:
+- **Matches of 1v1 or 3v3** (picker, or `#size=3`). In 3v3 you have two bot allies against three bot enemies, all at the chosen difficulty. Each side mixes the two heroes.
+- **Lanes:** people are assumed to go mid. Each side's bots fill mid, top, then bottom, so your allies take the side lanes.
+- **Bots fight together:** sizing up a fight, a bot counts the damage of friendly heroes close enough to join in.
+- **Simulated 3v3 bot games** end in 31–39 minutes, split evenly between the sides. The backend takes about 0.2 ms per tick.
+- **Rendering cost** is about the same as the one-lane game: about 100 draw calls and 1.05M triangles per frame at normal zoom, since off-screen terrain chunks are culled. Building each frame takes about 1.5 ms of JavaScript before the GPU submission.
+- **60 fps on a mid-range laptop still has to be confirmed on real hardware.** The headless browser here renders in software.
+
+**Playtest checklist for the M4 checkpoint:**
+- 1v1 on each difficulty.
+- 3v3.
+- Jungling: attack-move into a camp, or right-click a neutral.
+- Fog: lose an enemy in the trees, and watch the minimap.
+- Frame rate on your machine.
+
+Known rough edges:
+- Trees don't block sight.
+- There are only two heroes.
+- In bot-vs-bot games the Warden beats the Stormcaller.
+- 3v3 games run long.
 
 - Bot heroes:
   - laning (last hits, keeping range, respecting towers)

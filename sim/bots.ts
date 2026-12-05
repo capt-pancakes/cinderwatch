@@ -68,6 +68,8 @@ interface View {
   lane: number[];
   dir: 1 | -1;
   foeHeroes: Unit[];
+  /** Other heroes on our side, nearby. */
+  allyHeroes: Unit[];
   foeCreeps: Unit[];
   allyCreeps: Unit[];
   /** Every enemy structure still standing, wherever it is. */
@@ -82,7 +84,7 @@ function look(ctx: Ctx, b: BotState, t: BotTuning, p: PlayerState, me: Unit): Vi
     ctx, b, t, p, me,
     lane: ctx.state.map.lanes[b.lane]?.pts ?? [],
     dir: me.team === 0 ? 1 : -1,
-    foeHeroes: [], foeCreeps: [], allyCreeps: [], foeStructures: [], allyTowers: [],
+    foeHeroes: [], allyHeroes: [], foeCreeps: [], allyCreeps: [], foeStructures: [], allyTowers: [],
     open: ctx.state.players.every((pl) => pl.team === me.team || !pl.heroKind || pl.hero === null),
   };
   for (const u of ctx.state.units) {
@@ -100,7 +102,7 @@ function look(ctx: Ctx, b: BotState, t: BotTuning, p: PlayerState, me: Unit): Vi
     if (!seen(ctx, me.team, u)) continue;
     if (Math.hypot(u.x - me.x, u.z - me.z) > SIGHT) continue;
     if (cat === 'hero') {
-      if (u.team !== me.team) v.foeHeroes.push(u);
+      (u.team !== me.team ? v.foeHeroes : v.allyHeroes).push(u);
     } else (u.team === me.team ? v.allyCreeps : v.foeCreeps).push(u);
   }
   return v;
@@ -311,7 +313,8 @@ function fightTarget(v: View): Unit | undefined {
   let best: Unit | undefined, bestT = Infinity;
   for (const h of v.foeHeroes) {
     if (edgeDist(me, h) > reach) continue;
-    const ttk = timeToKill(v, h, [me], v.allyCreeps, ourTowers);
+    // Friends close enough to join in count too.
+    const ttk = timeToKill(v, h, [me, ...v.allyHeroes.filter((a) => dist(a, h) < 9)], v.allyCreeps, ourTowers);
     if (ttk < bestT) {
       best = h;
       bestT = ttk;

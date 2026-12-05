@@ -30,18 +30,22 @@ const canvas = document.getElementById('gl') as HTMLCanvasElement;
 const status = document.getElementById('status') as HTMLElement;
 
 // `#map=lane` plays the one-lane map; `#hero=warden|stormcaller` skips the picker; `#level=N` starts the hero at level N (practice).
-// `#bot=easy|normal|hard|none` picks the opponent, `#foe=<hero>` the hero it plays (the other one by default).
+// `#bot=easy|normal|hard|none` picks the opponent, `#foe=<hero>` the hero it plays (the other one by default),
+// `#size=3` plays 3v3 with two bot allies.
 const isHero = (k: string | null): k is string => !!k && k in UNITS && !!unitDef(k).hero;
 const askedBot = hash.get('bot');
 const botArg: BotLevel | null = askedBot === 'none' ? null : isBotLevel(askedBot) ? askedBot : 'normal';
 const asked = hash.get('hero');
-const pick = isHero(asked) ? { hero: asked, bot: botArg } : await pickHero(botArg);
+const sizeArg: 1 | 3 = hash.get('size') === '3' ? 3 : 1;
+const pick = isHero(asked) ? { hero: asked, bot: botArg, size: sizeArg } : await pickHero(botArg, sizeArg);
 const heroKind = pick.hero;
 const heroes = Object.keys(UNITS).filter(isHero);
 const foeKind = isHero(hash.get('foe')) ? hash.get('foe')! : (heroes.find((k) => k !== heroKind) ?? heroKind);
-const foe = pick.bot ? { hero: foeKind, bot: pick.bot } : null;
 // `#worker=1`: run the backend in its own thread, talking only by message.
-const bridge: Bridge = await createBridge(demoScenario(seed, heroKind, Number(hash.get('level')) || 1, foe, hash.get('map') === 'lane'), hash.get('worker') === '1');
+const bridge: Bridge = await createBridge(
+  demoScenario({ seed, hero: heroKind, level: Number(hash.get('level')) || 1, bot: pick.bot, foe: foeKind, size: pick.size, oneLane: hash.get('map') === 'lane' }),
+  hash.get('worker') === '1',
+);
 const world = new World(bridge.map, Number(hash.get('biome')) || 0);
 world.setFog(bridge.snapshot.fog);
 
@@ -306,7 +310,11 @@ function frame(now: number): void {
   hud.setBanner(cur.winner === null ? '' : cur.winner === me?.team ? 'VICTORY' : 'DEFEAT');
   const points = me && me.points > 0 ? ` · ${me.points} skill point${me.points > 1 ? 's' : ''}: click + or press L then Q/W/E/R` : '';
   const rival = cur.players.find((p) => p.team !== me?.team && p.heroKind);
-  const score = rival
+  const foes = cur.players.filter((p) => p.team !== me?.team && p.heroKind);
+  const teamKills = (mine: boolean) => cur.players.filter((p) => (p.team === me?.team) === mine).reduce((a, p) => a + p.kills, 0);
+  const score = foes.length > 1
+    ? ` · kills ${me?.kills ?? 0} / deaths ${me?.deaths ?? 0} · team ${teamKills(true)} – ${teamKills(false)} vs ${foes.length} ${rival?.bot ? `${BOT_LEVELS[rival.bot].name} ` : ''}bots`
+    : rival
     ? ` · kills ${me?.kills ?? 0} / deaths ${me?.deaths ?? 0} vs ${unitDef(rival.heroKind!).name}${rival.bot ? ` (${BOT_LEVELS[rival.bot].name} bot)` : ''}, level ${rival.level}${rival.hero === null && rival.respawnAt !== null ? `, back in ${Math.ceil((rival.respawnAt - cur.tick) / TICK_RATE)} s` : ''}`
     : '';
   status.textContent =

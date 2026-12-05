@@ -3,6 +3,7 @@ import { BOT_LEVELS, type BotLevel } from '../shared/data/bots';
 import { RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
 import { laneMap } from '../shared/map/lane';
+import { mobaMap } from '../shared/map/moba';
 import type { MapSpec } from '../shared/map/spec';
 import { TICK_RATE, type SimEvent } from '../shared/protocol';
 import { createSim, type Sim, type SimConfig } from './index';
@@ -135,5 +136,44 @@ describe('waves over a match', () => {
     expect(fresh(1)[0]!.power).toBeCloseTo(1 + RULES.waveGrowth);
     expect(fresh(0)[0]!.power).toBeCloseTo((1 + RULES.waveGrowth) * RULES.megaPower);
     expect(fresh(0)[0]!.hp).toBeCloseTo(unitDef('footman').hp * fresh(0)[0]!.power);
+  });
+});
+
+describe('3v3', () => {
+  const H = ['warden', 'stormcaller', 'warden'];
+  const three = (seed: number, humans = 0): SimConfig => ({
+    seed, map: mobaMap(seed),
+    players: [0, 1, 2, 3, 4, 5].map((id) => ({ id, team: (id < 3 ? 0 : 1) as 0 | 1, hero: H[id % 3]!, ...(id < humans ? {} : { bot: 'normal' as const }) })),
+  });
+
+  it('bots spread over the lanes, leaving mid to a person', () => {
+    const lanes = (cfg: SimConfig) => createSim(cfg).state.bots.map((b) => `${b.player}:${b.lane}`);
+    expect(lanes(three(1))).toEqual(['0:1', '1:0', '2:2', '3:1', '4:0', '5:2']);
+    expect(lanes(three(1, 1))).toEqual(['1:0', '2:2', '3:1', '4:0', '5:2']);
+  });
+
+  it('six bots play out the opening without a refused order, each in its own lane', () => {
+    const sim = createSim(three(3));
+    const nearestLane = (x: number, z: number) => {
+      const d = sim.state.map.lanes.map((l) => {
+        let m = Infinity;
+        for (let i = 0; i < l.pts.length; i += 2) m = Math.min(m, Math.hypot(l.pts[i]! - x, l.pts[i + 1]! - z));
+        return m;
+      });
+      return d.indexOf(Math.min(...d));
+    };
+    let checked = 0;
+    for (let s = 0; s < 150; s += 5) {
+      expect(run(sim, 5).filter((e) => e.t === 'rejected')).toEqual([]);
+      for (const b of sim.state.bots) {
+        const p = sim.state.players.find((q) => q.id === b.player)!, h = S(sim).units.find((u) => u.id === p.hero);
+        const home = sim.state.map.spawns[p.team]!;
+        // Out in the field and not walking home to heal: in its own lane.
+        if (!h || b.retreating || Math.hypot(h.x - home.x, h.z - home.z) < 16) continue;
+        expect(nearestLane(h.x, h.z), `player ${b.player} at ${s + 5} s`).toBe(b.lane);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(60);
   });
 });
