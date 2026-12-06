@@ -158,7 +158,9 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
   - they shoot the **closest** enemy.
   - The 190 is the spec's 280 × 0.65, rounded up so that a lone melee fighter dies in 4 shots, as the spec intends, even counting its health regen. The spec's own arithmetic gives 4.003.
 - **Mobs:** the footman is now the spec's mob: 78 HP, 11.7 damage, speed 2.2. Five come every 25 s.
-  - They go for mobs first, then buildings, and never pick a hero on their own. They answer a hero who hits them or attacks one of their heroes.
+  - They go for enemy mobs first, then heroes, then buildings. A mob that picked a hero itself drops it as soon as an enemy mob comes within reach. They also answer a hero who hits them or attacks one of their heroes.
+  - **Departure from the spec (playtest feedback):** the spec has mobs ignore heroes until hit, but then you could stand in a lane and the enemy wave walked past. Standing in a lane should cost something.
+- **Jungle camps:** wolves, spiders and golems turn on anyone who comes within 3 units of their camp, and the whole camp joins in. They still leash back home. The Frost Jotun never starts a fight: its pit sits on the river crossing.
   - Creep growth over time and mega waves are gone.
 - **Calibration.** The spec's 11.1 simulation starts the mobs already at the tower. Ours walk in under fire, which costs about one mob's life. So mobs deal ×2.9 to buildings (`RULES.mobsVsStructures`), calibrated to the spec's outcome:
   - one wave leaves a fresh outer tower at 50–66%;

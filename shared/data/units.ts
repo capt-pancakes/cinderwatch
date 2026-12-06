@@ -128,20 +128,20 @@ export const UNITS = {
     hp: 150, regen: 0, armor: 0, speed: 2.4, turnRate: 8, radius: 0.3, acquireRange: 6, bounty: 45, xp: 50,
     attack: { damage: 16, kind: 'physical', range: 5, windup: 0.5, backswing: 0.3, interval: 1.0, projectileSpeed: 12 },
   },
-  // Jungle neutrals. acquireRange 0: they never start a fight.
+  // Jungle neutrals: they turn on anyone who comes within acquireRange of their camp (the boss never starts a fight).
   wolf: {
     name: 'Wolf', category: 'neutral',
-    hp: 320, regen: 0, armor: 1, speed: 3.4, turnRate: 10, radius: 0.35, acquireRange: 0, bounty: 38, xp: 45,
+    hp: 320, regen: 0, armor: 1, speed: 3.4, turnRate: 10, radius: 0.35, acquireRange: 3, bounty: 38, xp: 45,
     attack: { damage: 20, kind: 'physical', range: 0.5, windup: 0.3, backswing: 0.3, interval: 1.0 },
   },
   spider: {
     name: 'Spider', category: 'neutral',
-    hp: 230, regen: 0, armor: 0, speed: 3.0, turnRate: 10, radius: 0.32, acquireRange: 0, bounty: 28, xp: 35,
+    hp: 230, regen: 0, armor: 0, speed: 3.0, turnRate: 10, radius: 0.32, acquireRange: 3, bounty: 28, xp: 35,
     attack: { damage: 15, kind: 'physical', range: 0.5, windup: 0.3, backswing: 0.3, interval: 0.9 },
   },
   golem: {
     name: 'Rock Golem', category: 'neutral',
-    hp: 1100, regen: 0, armor: 5, speed: 2.4, turnRate: 6, radius: 0.6, acquireRange: 0, bounty: 110, xp: 140,
+    hp: 1100, regen: 0, armor: 5, speed: 2.4, turnRate: 6, radius: 0.6, acquireRange: 3, bounty: 110, xp: 140,
     attack: { damage: 48, kind: 'physical', range: 0.6, windup: 0.5, backswing: 0.5, interval: 1.4 },
   },
   /** The boss. It never starts a fight; see RULES.stomp and RULES.bossReward. */

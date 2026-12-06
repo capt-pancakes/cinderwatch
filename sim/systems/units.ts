@@ -6,7 +6,7 @@ import { castAim, castPoint, fireCast } from '../abilities';
 import { attackLanded, attackLaunched } from '../passives';
 import { RULES } from '../../shared/data/rules';
 import { attackDamage, attackInterval, isDisabled, maxHp } from '../stats';
-import { acquireTarget, dealDamage, drawAggro, edgeDist, findLive } from '../units';
+import { acquireTarget, dealDamage, drawAggro, edgeDist, findLive, provoke } from '../units';
 import type { Ctx } from '../world';
 import { seen } from '../vision';
 import { NEUTRAL } from '../../shared/protocol';
@@ -51,10 +51,22 @@ function updateUnit(ctx: Ctx, u: Unit): void {
 
   // Idle, attack-moving and lane-walking units pick fights with enemies that come close.
   const first = u.orders[0];
-  // Only attack-moving picks on neutrals: nobody wakes a camp by walking past it.
+  // Only attack-moving picks on neutrals: a camp isn't drawn into a fight by a passing wave.
   if (atk && (!first || first.t === 'attackMove' || first.t === 'lane')) {
     const e = acquireTarget(ctx, u, def.speed === 0 ? atk.range : def.acquireRange, first?.t === 'attackMove');
     if (e) u.orders.unshift({ t: 'attack', target: e.id, auto: true });
+  } else if (atk && first?.t === 'attack' && first.auto && first.until === undefined && u.owner === null && def.category === 'creep') {
+    // A lane mob that picked a hero itself drops it for an enemy mob as soon as one comes in reach
+    // (mobs first). One answering a hero that hit it (an order with an end time) stays on it.
+    const cur = findLive(ctx.state, first.target);
+    if (cur && unitDef(cur.kind).category === 'hero') {
+      const e = acquireTarget(ctx, u, def.acquireRange, false);
+      if (e && unitDef(e.kind).category === 'creep') first.target = e.id;
+    }
+  } else if (atk && first?.t === 'camp' && def.acquireRange > 0 && Math.hypot(u.x - first.x, u.z - first.z) <= 0.4) {
+    // A jungle monster at home notices anyone who comes too close, and the whole camp joins in.
+    const e = acquireTarget(ctx, u, def.acquireRange, false);
+    if (e) provoke(ctx, u.camp, e.id);
   }
 
   let engaged = false;

@@ -13,7 +13,7 @@ import { findPath } from './nav';
 import { TICK_RATE, type SimEvent } from '../shared/protocol';
 import { createSim, type Sim } from './index';
 import type { State, Unit } from './state';
-import { computeInvulnerable, spawnUnit } from './units';
+import { computeInvulnerable, edgeDist, spawnUnit } from './units';
 import { Room } from '../server/room';
 import type { ServerMsg } from '../shared/net';
 
@@ -39,6 +39,9 @@ function arena(units: Parameters<typeof createSim>[0]['units'], structures?: Str
   const sim = createSim({ seed: 1, map: field(structures), players: [{ id: 0, team: 0 }], units });
   return sim;
 }
+/** Team 1 mobs walking toward team 0's side, `n` of them. */
+const enemyColumn = (n: number, x0: number): NonNullable<Parameters<typeof createSim>[0]['units']> =>
+  Array.from({ length: n }, (_, k) => ({ kind: 'footman', team: 1 as const, x: x0 + k * 0.9, z: 0, orders: [{ t: 'attackMove' as const, x: -30, z: 0 }] }));
 /** A column of mobs walking a lane at the tower (as a wave would), `n` of them. */
 const column = (n: number, x0 = -8): NonNullable<Parameters<typeof createSim>[0]['units']> =>
   Array.from({ length: n }, (_, k) => ({ kind: 'footman', team: 0 as const, x: x0 - k * 0.9, z: 0, orders: [{ t: 'attackMove' as const, x: 10, z: 0 }] }));
@@ -64,6 +67,28 @@ describe('S2 unit: tower damage', () => {
     expect(death).toBeGreaterThan(0);
     expect(ev.slice(0, death).filter((e) => e.t === 'hit' && e.src === 1)).toHaveLength(4);
     expect(shots.length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('S2 unit: lane mobs', () => {
+  it('attack a hero standing in their path, but go for enemy mobs first', () => {
+    // A hero alone in the lane: the enemy column turns on it.
+    const alone = arena([{ kind: 'warden', team: 0, x: -10, z: 0, owner: 0, orders: [{ t: 'hold' }] }, ...enemyColumn(3, -2)], []);
+    const ev = run(alone, 4);
+    expect(ev.some((e) => e.t === 'attack' && e.dst === 1)).toBe(true);
+    // The same, with a friendly mob beside the hero: they take the mob first.
+    const both = arena([{ kind: 'warden', team: 0, x: -10, z: 0, owner: 0, orders: [{ t: 'hold' }] }, { kind: 'footman', team: 0, x: -10, z: 0.8, orders: [{ t: 'hold' }] }, ...enemyColumn(3, -2)], []);
+    // Once both are in reach, the leading enemy mob is on the friendly mob, not the hero.
+    // (Reach is judged at the start of a tick, so look one tick after it comes in reach.)
+    let pick: number | undefined, inReach = 0;
+    for (let i = 0; i < 4 * TICK_RATE && pick === undefined; i++) {
+      both.step();
+      const lead = S(both).units.find((u) => u.team === 1)!, mob = S(both).units.find((u) => u.id === 2)!;
+      const o = lead.orders[0];
+      if (edgeDist(lead, mob) <= unitDef('footman').acquireRange) inReach++;
+      if (o?.t === 'attack' && inReach >= 2) pick = o.target;
+    }
+    expect(pick).toBe(2);
   });
 });
 

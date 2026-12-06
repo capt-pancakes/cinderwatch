@@ -123,22 +123,22 @@ describe('jungle camps', () => {
     expect(neutrals(sim).filter((u) => u.camp === 0)).toHaveLength(0);
   });
 
-  it('leave passers-by alone, but the whole camp answers an attack, then gives up and walks home healing', () => {
+  it('ignore heroes keeping their distance, turn on one that comes close (the whole camp), then give up and walk home healing', () => {
     const sim = createSim(solo(3));
     steps(sim, RULES.firstCamps + 0.1);
     const c = sim.state.map.camps![1]!, h = heroOf(sim);
     const camp = neutrals(sim).filter((u) => u.camp === 1);
-    // Walk right up to the camp: nothing wakes.
-    h.x = c.x + 3.5;
+    // Standing a little way off: nothing wakes.
+    h.x = c.x + 7;
     h.z = c.z;
-    h.orders = [];
+    h.orders = [{ t: 'hold' }];
     const quiet = steps(sim, 3);
     expect(camp.every((u) => u.orders[0]?.t === 'camp')).toBe(true);
     expect(quiet.some((e) => e.t === 'attack' && e.dst === h.id)).toBe(false);
 
-    // Hit one: they all come.
-    sim.step([{ player: 0, cmd: { t: 'attack', unit: h.id, target: camp[0]!.id } }]);
-    steps(sim, 2);
+    // Walk in close: they all come, though the hero never struck.
+    h.x = c.x + 2;
+    steps(sim, 1);
     for (const u of camp) expect(u.orders[0]).toMatchObject({ t: 'attack', target: h.id });
 
     // Run off: past the leash they turn back, and heal on the way.

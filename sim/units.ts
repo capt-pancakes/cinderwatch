@@ -178,7 +178,7 @@ function tally(ctx: Ctx, src: Attacker, dst: Unit, amount: number): void {
 }
 
 /** Something hit a neutral: its whole camp turns on whoever did it (if they aren't fighting someone already). */
-function provoke(ctx: Ctx, camp: number, attacker: EntityId): void {
+export function provoke(ctx: Ctx, camp: number, attacker: EntityId): void {
   const a = findLive(ctx.state, attacker);
   if (!a || a.team === NEUTRAL) return;
   for (const u of ctx.state.units) {
@@ -223,8 +223,9 @@ export function addXp(ctx: Ctx, p: PlayerState, amount: number): void {
  * The enemy a unit should go for within `range` (edge to edge), or undefined.
  * Ties go to the lower id; invulnerable structures are never chosen.
  * - Heroes and towers take the closest: a wave in front of a tower soaks its shots (spec M2).
- * - Lane mobs go for enemy mobs first, then structures, and never pick a
- *   hero on their own: they only answer one that hits them or theirs (see retaliate, drawAggro).
+ * - Lane mobs go for enemy mobs first, then heroes, then structures. (The
+ *   spec has them ignore heroes until hit; playtesting wanted a lane you can't
+ *   stand in for free.)
  * - Summons and neutrals take anything over a hero.
  */
 export function acquireTarget(ctx: Ctx, u: Unit, range: number, neutrals: boolean): Unit | undefined {
@@ -240,8 +241,7 @@ export function acquireTarget(ctx: Ctx, u: Unit, range: number, neutrals: boolea
     const d = edgeDist(u, o);
     if (d > range) return;
     const oc = unitDef(o.kind).category;
-    if (mob && oc === 'hero') return;
-    const score = d + (mob ? (oc === 'structure' ? 1000 : 0) : picky && oc === 'hero' ? RULES.heroAvoidance : 0);
+    const score = d + (mob ? (oc === 'structure' ? 1000 : oc === 'hero' ? 100 : 0) : picky && oc === 'hero' ? RULES.heroAvoidance : 0);
     if (score < bestScore || (score === bestScore && best !== undefined && o.id < best.id)) {
       bestScore = score;
       best = o;
