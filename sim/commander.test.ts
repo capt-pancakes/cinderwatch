@@ -15,6 +15,7 @@ import { computeInvulnerable } from './units';
 import type { Ctx } from './world';
 import { buildWorld } from './world';
 import { Room } from '../server/room';
+import type { ServerMsg } from '../shared/net';
 
 const C = RULES.commander;
 const S = (sim: Sim) => sim.state as State;
@@ -282,7 +283,7 @@ describe('S3 playtest: bot Commanders', () => {
   it("over the network: a Fighter's seat can't send waves, a Commander's can", () => {
     const room = new Room({ seed: 3, map, players: [{ id: 0, team: 0, hero: 'bastion' }, { id: 1, team: 0, hero: 'warden' }, { id: 2, team: 1, hero: 'skirmisher', bot: 'easy' }] });
     const got: SimEvent[][] = [[], []];
-    const conns = [0, 1].map((k) => ({ send: (m: import('../shared/net').ServerMsg) => m.t === 'tick' && got[k]!.push(...m.events) }));
+    const conns = [0, 1].map((k) => ({ send: (m: ServerMsg) => m.t === 'tick' && got[k]!.push(...m.events) }));
     for (const c of conns) room.join(c);
     for (const p of room.sim.state.players) if (p.command && p.id === 0) p.command.auto = false;
     (room.sim.state as State).players[0]!.gold = 1000;
