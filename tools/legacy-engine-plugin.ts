@@ -8,7 +8,7 @@
 // being moved into typed modules piece by piece (see docs/PLAN.md).
 
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 const ID = 'virtual:legacy-engine';
@@ -25,7 +25,8 @@ export function legacyEngine(dir: string): Plugin {
       let body = '';
       for (const f of files) {
         const path = join(dir, f);
-        this.addWatchFile(path);
+        // An absolute path: given a relative one, the dev server takes it for an import and fails to resolve it.
+        this.addWatchFile(resolve(path));
         const src = readFileSync(path, 'utf8');
         for (const m of src.matchAll(/^(?:function|const|let|class)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1]!);
         // `const A = 1, B = 2` at top level: pick up the later names too.
