@@ -29,6 +29,9 @@ import { Structures } from './structures';
 
 export type { Aim, DrawProjectile, DrawUnit, HealthBar };
 
+/** The zoom a match starts at: close enough to see your hero and the towers near it (the wheel goes 0.6 to 2.8). */
+export const DEFAULT_ZOOM = 1.5;
+
 export class World {
   readonly E: LegacyEngine;
   readonly map: MapSpec;
@@ -51,7 +54,7 @@ export class World {
   /** A pale light over each jungle camp while something lives in it, so camps can be found at night. */
   private readonly campLights: TorchLight[];
   /** Zoom eases toward this. */
-  private zoomTo = 1;
+  private zoomTo = DEFAULT_ZOOM;
 
   /** `team`: whose side we are on (for friend and foe colours). */
   constructor(map: MapSpec, biome = 0, team = 0) {
@@ -79,7 +82,7 @@ export class World {
     this.bars = this.overlays.bars;
     E.CAM.yaw = 0; // your base bottom left, theirs top right
     E.CAM.elev = (44 * Math.PI) / 180;
-    E.CAM.zoom = 1;
+    E.CAM.zoom = DEFAULT_ZOOM;
     this.campLights = (map.camps ?? []).map((c, i) => ({ lI: 14, lx: c.x, ly: B.heightAt(c.x, c.z) + 2.6, lz: c.z, alive: true, lseed: i * 1.7, lCol: 0x9ec4ff }));
     this.hud = document.getElementById('hud') as HTMLCanvasElement;
     window.addEventListener('resize', () => E.resizeRenderer());
@@ -345,7 +348,7 @@ export class World {
     return best;
   }
 
-  /** The current zoom (1 = default; higher is closer). */
+  /** The current zoom (higher is closer; DEFAULT_ZOOM at the start). */
   get zoom(): number {
     return this.E.CAM.zoom;
   }

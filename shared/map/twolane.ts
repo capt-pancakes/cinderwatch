@@ -23,7 +23,8 @@ import type { CampSize, CampSpec, Circle, MapSpec, StructureSpec } from './spec'
 import { laneMap } from './lane';
 import { mobaMap } from './moba';
 
-const SIZE = 68;
+// Room behind each base for forest, so the camera never looks off the edge of the world from home.
+const SIZE = 76;
 const W = SIZE / 2;
 /** Cores at (-CORE, 0) and (+CORE, 0). */
 const CORE = 27;
@@ -156,7 +157,7 @@ function makeForest(rng: RngState, seed: number, lanes: P2[][], river: P2[], cam
     for (const c of half) if ((c.x - x) ** 2 + (c.z - z) ** 2 < (c.r + r + 0.9) ** 2) return false;
     return true;
   };
-  for (let tries = 0; tries < 16000; tries++) {
+  for (let tries = 0; tries < 20000; tries++) {
     // Team 0's half (x < 0, and the centre line's upper half), mirrored after.
     const x = rngRange(rng, -W, 0.5), z = rngRange(rng, -W, W);
     if (x > 0 && z > 0) continue;

@@ -24,7 +24,7 @@ import { MAP_NAMES } from '../shared/map/twolane';
 import { demoScenario } from './demo';
 import { BIOMES } from './biomes';
 import { Minimap } from './minimap';
-import { World, type DrawProjectile, type DrawUnit } from './engine/world';
+import { DEFAULT_ZOOM, World, type DrawProjectile, type DrawUnit } from './engine/world';
 import { Hud, ITEM_KEYS, KEYS, pickHero, showSummary } from './hud';
 
 const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
@@ -163,13 +163,13 @@ const myHero = (): UnitState | undefined => {
 
 const start = bridge.map.spawns[bridge.team]!;
 const cam = { x: start.x, z: start.z, vx: 0, vz: 0, ui: false, follow: true, mx: -1, my: -1, drag: null as null | { x: number; y: number } };
-// `#cam=x,z,zoom`: pin the camera, for screenshots.
+// `#cam=x,z,zoom`: pin the camera (zoom absolute, 1 = the old default), for screenshots.
 const pin = hash.get('cam')?.split(',').map(Number);
 if (pin) {
   cam.x = pin[0] ?? 0;
   cam.z = pin[1] ?? 0;
   cam.follow = false;
-  world.zoomBy(pin[2] ?? 1, true);
+  world.zoomBy((pin[2] ?? DEFAULT_ZOOM) / world.zoom, true);
 }
 let attackMode = false;
 /** The ability slot being aimed, or -1. */
