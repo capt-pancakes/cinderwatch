@@ -267,6 +267,40 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
   - Three camps in a row: Fleet, then Might, then Ironhide, each replacing the last with a fresh clock, for 30 + 30 + 45 to the chest.
 - **Not yet:** bots don't take camps. The spec doesn't ask it of S4; it belongs with S5's kits or S7's tuning.
 
+### S5: done
+- **Vanguard** (the spec's melee Fighter):
+  - **Shoulder Charge:** a 2.8-unit dash that stops at the first enemy, dealing 72 and slowing it 30% for 1.5 s.
+  - **Bulwark Stance:** up to 2 s rooted, taking 40% less damage; any order ends it.
+  - **Thick Skin** (innate): +8% max health for each enemy tower down, up to 32%.
+- **Ranger as the Longshot:** Piercing Shot to the spec's numbers (5.9 reach, 62 damage, the first 3 along its line, cooldown 6 / 4.5 / 3). Vault also makes the next attack within 2 s deal +50% (Disengage's). There's no separate Longshot hero.
+- **Bastion:**
+  - **Chilling Ground:** 2.5 radius, 35% slow for 3 s.
+  - **Mending Rain:** 16 a second for 5 s, to allied heroes and mobs, never past full.
+  - **Fortified Waves** (innate).
+- **Skirmisher:**
+  - **Static Lash:** 45 damage, and its target attacks 25% slower for 2.5 s.
+  - **Blighted Ground:** 2.2 radius, 16 a second for 5 s; casting again refreshes it, it never stacks.
+  - **Light on Foot** (innate): +8% speed, and each camp or patrol its side clears takes 1 s off the beacon.
+  - The Commanders' spells work anywhere: only spawning is held to the base.
+- **Innate passives** (`AbilityDef.innate`) start at rank 1 and can't be learned. Kits may have three abilities; the fourth slot is the ultimate when there is one.
+- **Experience (spec 11.6):**
+  - a mob: 12 to the hero that lands the last hit;
+  - a Fighter kill: 60, and a Commander kill: 90, split between the killing side's heroes within 7.4;
+  - a camp or patrol cleared: 25 to the last hitter;
+  - the boss: 150, split like a kill;
+  - a Commander also gets half a last hit for each mob its waves kill.
+- **Levels and respawn:** thresholds 120, 280, 480, 720, 1000, 1320, 1680 (the spec's, to level 8), then on in steps 40 bigger each time, to 12. Respawn is 8 + 2 × level (spec 12.3).
+- **Bots** use every new spell. Commander bots cast from their base, only at what is already in reach.
+- **Tests** (`sim/kits.test.ts`, 40): all pass.
+  - Every converted number, cooldown, cost and reach.
+  - Cast refusals, Commander spells away from base, skill-point refusals.
+  - Experience from each source; level 1 to 12 by experience alone.
+  - Each new mechanic.
+  - Slow, heal-over-time and poison rules.
+  - A 3v3 with every Commander spell landing on the right side.
+  - A Skirmisher away from base.
+- **Measured (3v3 normal bots, 6 seeds):** 5 matches finished, in 12–19 minutes, and one ran to 30. Fighters reach level 3–7 by minute 10, a little slow against the spec's pacing (level 8 near the end of a 10–15 minute match). Tune in S7.
+
 ## 7. Risks to watch
 
 - **Auto-spawn cadence.** At 8 g/s plus up to 12 g/s from towers, auto-spawn buys a 150-gold wave every 7.5–19 s. The spec's own tower simulation assumed a wave every 25 s. Check wave count, tower time-to-kill and performance in S3. Fixes would be wave cost or the auto rule, not tower stats.
