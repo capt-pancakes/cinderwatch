@@ -183,6 +183,8 @@ function wrap(state: State, world: World): Sim {
         hp: u.hp, hpMax: maxHp(u), anim: u.anim, animT: u.animT, invulnerable: invulnerable.has(u.id),
         mana: u.mana, manaMax: maxMana(u), level: u.level, buffs: u.buffs.map((b) => b.key), casting: castingKey(u),
         ...rotStacks(u),
+        ...(u.skin ? { skin: u.skin } : {}),
+        ...(u.flair ? { flair: u.flair } : {}),
         ...(u.owner === null ? {} : intent(u)),
       })),
       projectiles: state.projectiles

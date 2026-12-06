@@ -122,6 +122,9 @@ export interface UnitState {
    */
   target?: EntityId;
   goal?: { t: 'move' | 'attackMove'; x: number; z: number };
+  /** Looks only (shared/data/flair.ts): the Commander kind that dressed a lane creep, and its flair (1-based). */
+  skin?: string;
+  flair?: number;
 }
 
 export interface ProjectileState {

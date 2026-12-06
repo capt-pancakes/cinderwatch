@@ -155,6 +155,9 @@ export interface Unit {
   /** The Commander whose order spawned it (or who Dominates it), if any; and that order. */
   by?: PlayerId;
   from?: string;
+  /** Looks only (shared/data/flair.ts): the Commander kind that dressed it, and its piece of flair (1-based; absent: none). */
+  skin?: string;
+  flair?: number;
   /** Heroes: what their player's items add (see sim/items.ts). Absent: nothing. */
   gear?: Gear;
   mana: number;

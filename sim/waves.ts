@@ -7,6 +7,7 @@ import { rngRange } from '../shared/rng';
 import { refreshGear } from './items';
 import { addBuff } from './buffs';
 import type { Unit } from './state';
+import { dress } from './roles';
 import { spawnUnit } from './units';
 import type { Ctx } from './world';
 
@@ -80,6 +81,7 @@ export function sendColumn(ctx: Ctx, team: Team, li: number, kinds: readonly str
       ...(extra.by !== undefined ? { by: extra.by } : {}),
       ...(extra.from !== undefined ? { from: extra.from } : {}),
     }, ctx.events);
+    dress(state, u);
     if (extra.armor) addBuff(ctx, u, { key: 'fortified', src: { id: u.id, owner: null }, duration: 1e6, value: extra.armor });
     out.push(u);
   }

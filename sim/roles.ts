@@ -3,6 +3,7 @@
 // code can use these without an import cycle.
 
 import { ABILITIES, atLevel } from '../shared/data/abilities';
+import { DRESSED, rollFlair, SKINNED } from '../shared/data/flair';
 import { RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
 import type { PlayerState, Team } from '../shared/protocol';
@@ -40,6 +41,20 @@ export function addCorpses(state: State, team: number, n: number): void {
   const c = team === 0 || team === 1 ? commanderOf(state, team) : undefined;
   if (!c?.command || unitDef(c.heroKind!).hero?.archetype !== 'boneherd') return;
   c.command.corpses = Math.min(atLevel(ABILITIES.graveyard.values.cap, 1), c.command.corpses + n);
+}
+
+/**
+ * Dress a fresh lane creep for its side's Commander, if it has one: its skin
+ * (the Commander's kind) and, by the Commander's level, perhaps a piece of
+ * flair (shared/data/flair.ts). Looks only.
+ */
+export function dress(state: State, u: Unit): void {
+  if (!DRESSED.includes(u.kind) || (u.team !== 0 && u.team !== 1)) return;
+  const c = commanderOf(state, u.team), arch = c?.heroKind ? unitDef(c.heroKind).hero?.archetype : undefined;
+  if (!c || !arch) return;
+  if (SKINNED.includes(u.kind)) u.skin = arch;
+  const f = rollFlair(u.id, state.seed, arch, c.level);
+  if (f) u.flair = f;
 }
 
 /** A kill pays the killer's side: a mob, a Fighter, a Commander. */

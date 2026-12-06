@@ -354,6 +354,25 @@ Commanders no longer just buy the same waves. Each kind has its own kit of **ord
   - Puppeteers Dominated 11–24 times.
   - The Bastion + Warden + Ranger side still usually loses to Skirmisher + Vanguard + Stormcaller's side (now 5 of 6), which is still to tune in S7.
 
+### Spawn skins and flair (looks only)
+Each side's foot soldiers are dressed by its Commander (`shared/data/flair.ts`). Nothing changes their stats.
+- **Skins:** the Commander's kind sets how its side's footmen look, timed waves included.
+  - **Bastion:** gilded men-at-arms.
+  - **Skirmisher:** pelt-clad raiders.
+  - **Boneherd:** skeleton warriors on either side.
+  - **Puppeteer:** masked, violet-tinted soldiers.
+  - A side without a Commander looks as before.
+- **Flair:** from Commander level 3, 15% of its footmen and skeletons spawn with a piece of flair. That rises to 25% at level 6 and 35% at level 9, and each Commander unlocks more pieces as it levels:
+  - **Bastion:** plumed helm, tower shield, standard, gilded plate.
+  - **Skirmisher:** horned helm, wolf pelt, war paint, war banner.
+  - **Boneherd:** horned helm, flaming bow, soulfire eyes, tattered banner.
+  - **Puppeteer:** porcelain mask, strings, hex lantern, jester crown.
+- **How:** the backend stamps `skin` and `flair` on each creep when it spawns, so every player sees the same army, and the snapshot carries both. The roll is a hash of the unit's id and the match seed, not the match's random numbers, so dressing an army changes nothing else in the match. A test checks this.
+- **Tests:** `sim/flair.test.ts` (5).
+
+### Art direction (noted, not started)
+The goal is a darker, gritty, hand-painted gothic-fantasy look, modernised: the vein of the classic isometric action RPGs, but our own style, not a copy. The plan is to prototype two or three treatments on the same scene as screenshots before committing to one: painterly shading, a moodier palette and lighting, ink or paint edges, and paper or canvas grain. The current pixelated filter would be replaced.
+
 ## 7. Risks to watch
 
 - **Auto-spawn cadence.** At 8 g/s plus up to 12 g/s from towers, auto-spawn buys a 150-gold wave every 7.5–19 s. The spec's own tower simulation assumed a wave every 25 s. Check wave count, tower time-to-kill and performance in S3. Fixes would be wave cost or the auto rule, not tower stats.
