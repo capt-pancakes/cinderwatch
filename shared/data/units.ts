@@ -89,6 +89,17 @@ export const UNITS = {
       blurb: 'A forest archer. Long shots, quick feet, and one arrow that never misses.',
     },
   },
+  gravecaller: {
+    name: 'Gravecaller', category: 'hero',
+    hp: 600, regen: 1.5, armor: 3, speed: 3.0, turnRate: 12, radius: 0.38, acquireRange: 6, bounty: 200, xp: 100,
+    attack: { damage: 46, kind: 'physical', range: 5.0, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 12 },
+    hero: {
+      mana: 340, manaRegen: 1.5,
+      growth: { hp: 55, regen: 0.15, mana: 28, manaRegen: 0.12, damage: 2.4, armor: 0.3 },
+      abilities: ['soulDrain', 'mend', 'harvest', 'deathlyShroud'],
+      blurb: 'A necromancer who keeps her side alive. Drains, heals, and cheats death.',
+    },
+  },
   footman: {
     name: 'Footman', category: 'creep',
     hp: 220, regen: 0, armor: 2, speed: 2.4, turnRate: 8, radius: 0.32, acquireRange: 5, bounty: 40, xp: 45,

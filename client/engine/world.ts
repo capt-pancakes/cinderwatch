@@ -488,6 +488,8 @@ export class World {
       if (u.kind === 'jotun') Object.assign(e, { weapon: I.iceclub, wScale: 1.3 });
     } else if (u.kind === 'ranger') {
       Object.assign(e, { scale: 1.12, bow: true, draw: 0, pitch: 0, hood: true, tint: [0.98, 1.22, 0.86] });
+    } else if (u.kind === 'gravecaller') {
+      Object.assign(e, { scale: 1.14, weapon: I.staff, wScale: 1.05, staff: true, hood: true, robe: true, tint: [0.85, 0.7, 1.15] });
     } else if (u.kind === 'stormcaller') {
       Object.assign(e, { scale: 1.16, weapon: I.staff, wScale: 1.1, staff: true, hood: true, robe: true, tint: [0.86, 0.95, 1.18] });
     } else if (hero) {
@@ -500,7 +502,7 @@ export class World {
       Object.assign(e, u.team === 0 ? { weapon: I.blade, shield: I.shieldH } : { weapon: I.sword });
     }
     const v: UnitView = { kind: u.kind, team: u.team, e, hero, castHold: 0, bashT: -1 };
-    if (hero) v.light = { lI: 26, lx: u.x, ly: 2, lz: u.z, alive: true, lseed: E.rnd() * 9, lCol: 0xffb070 };
+    if (hero) v.light = { lI: 26, lx: u.x, ly: 2, lz: u.z, alive: true, lseed: E.rnd() * 9, lCol: u.kind === 'gravecaller' ? 0x80ffa0 : 0xffb070 };
     return v;
   }
 
@@ -700,6 +702,13 @@ export class World {
       case 'piercingShot':
         E.sfx('bow', e.x, e.z, 1, 0.3);
         break;
+      case 'soulDrain':
+      case 'mend':
+        E.sfx('zap', e.x, e.z, 0.5, 0.1);
+        break;
+      case 'deathlyShroud':
+        E.sfx('charge', e.x, e.z, 0.8, 0.1);
+        break;
       case 'vault':
         if (src) E.fxDust(src.x, this.heightAt(src.x, src.z) + 0.1, src.z, 5, 0.7, { speed: 2 });
         E.sfx('slash', e.x, e.z, 0.5, 0.9);
@@ -763,6 +772,43 @@ export class World {
       E.lightFlash(to[0], to[1]! + 0.4, to[2], 0xffb070, 150, 0.25, 9);
       E.FX.shake = Math.min(1, E.FX.shake + 0.25);
       E.sfx('cannon', e.x, e.z, 0.9, 0.9);
+    } else if (e.ability === 'soulDrain') {
+      // A ghostly green stream from the victim back into the caster.
+      const src = this.lastSeen.get(e.src), t = e.ids?.[0] !== undefined ? this.lastSeen.get(e.ids[0]) : undefined;
+      const from = [t?.x ?? e.x, this.heightAt(e.x, e.z) + 1.0, t?.z ?? e.z];
+      if (src) {
+        const sy = this.heightAt(src.x, src.z) + 1.4, to = [src.x, sy, src.z];
+        E.fxBolt(from, to, 0.3, [0.5, 1.8, 0.8], 0.1);
+        E.fxBolt(from, to, 0.2, [1.2, 2.2, 1.4], 0.04);
+        for (let i = 0; i < 10; i++) E.fxPart(src.x + E.rr(-0.3, 0.3), sy + E.rr(-0.6, 0.3), src.z + E.rr(-0.3, 0.3), 0, E.rr(0.6, 1.4), 0, E.rr(0.5, 0.9), 0.06, 0.6, 2.2, 0.9, { drag: 1 });
+      }
+      E.fxSparks(from[0], from[1], from[2], 10, 3, 0.5, 2, 0.8, { size: 0.05 });
+      E.lightFlash(from[0], from[1]! + 0.4, from[2], 0x80ffa0, 80, 0.2, 7);
+    } else if (e.ability === 'mend') {
+      // Green motes rising round the ally, and a ring at their feet.
+      const t = e.ids?.[0] !== undefined ? this.lastSeen.get(e.ids[0]) : undefined;
+      const x = t?.x ?? e.x, z = t?.z ?? e.z, ty = this.heightAt(x, z);
+      E.fxTimed(4, x, ty + 0.07, z, 2.2, 2.2, 0.6, 2.2, 0.9, 0.8, 0.6, { ground: true });
+      for (let i = 0; i < 22; i++) {
+        const a = E.rnd() * Math.PI * 2, r = E.rr(0.2, 0.6);
+        E.fxPart(x + Math.cos(a) * r, ty + E.rr(0.1, 1.2), z + Math.sin(a) * r, 0, E.rr(0.8, 1.8), 0, E.rr(0.6, 1.1), 0.06, 0.7, 2.4, 1.0, { drag: 1 });
+      }
+      E.lightFlash(x, ty + 1.2, z, 0x90ffb0, 90, 0.3, 7);
+      E.sfx('zap', x, z, 0.4, 0.8);
+    } else if (e.ability === 'harvest') {
+      // A wisp leaves the body and drifts up.
+      for (let i = 0; i < 6; i++) E.fxPart(e.x + E.rr(-0.2, 0.2), y + E.rr(0.4, 0.9), e.z + E.rr(-0.2, 0.2), E.rr(-0.2, 0.2), E.rr(1, 2), E.rr(-0.2, 0.2), E.rr(0.6, 1), 0.07, 0.7, 2.0, 1.2, { drag: 1 });
+    } else if (e.ability === 'deathlyShroud') {
+      // A violet ring the width of the spell, and a wisp on every ally it took.
+      const r = ABILITIES.deathlyShroud.radius * 2.2;
+      E.fxTimed(4, e.x, y + 0.08, e.z, r, r, 1.6, 0.7, 2.4, 0.9, 1.2, { ground: true });
+      for (const id of e.ids ?? []) {
+        const t = this.lastSeen.get(id);
+        if (!t) continue;
+        const ty = this.heightAt(t.x, t.z);
+        for (let i = 0; i < 8; i++) E.fxPart(t.x + E.rr(-0.3, 0.3), ty + E.rr(0.2, 1.2), t.z + E.rr(-0.3, 0.3), 0, E.rr(0.5, 1.2), 0, E.rr(0.6, 1), 0.07, 1.4, 0.8, 2.2, { drag: 1 });
+      }
+      E.lightFlash(e.x, y + 1.5, e.z, 0xb080ff, 140, 0.35, 10);
     } else if (e.ability === 'stomp') {
       // The boss's stomp: a ring of frost the width of its reach, and the ground shakes.
       const r = RULES.stomp.radius * 2.2;
@@ -784,6 +830,7 @@ export class World {
   private baseTint(v: UnitView): number[] | null {
     if (v.kind === 'stormcaller') return [0.86, 0.95, 1.18];
     if (v.kind === 'ranger') return [0.98, 1.22, 0.86];
+    if (v.kind === 'gravecaller') return [0.85, 0.7, 1.15];
     if (v.kind === 'guard') return [1.2, 1.08, 0.82];
     if (v.hero) return [1.08, 1, 0.9];
     if (v.kind === 'archer' && v.team === 0) return [1, 0.9, 0.7];
@@ -826,6 +873,13 @@ export class World {
       const k = 0.8 + 0.2 * Math.sin(this.t * 3 + u.id);
       E.FX.add.push(u.x, y + 0.05, u.z, 1.5 * k, 1.5 * k, 0, 0, 0.5, 1.1, 2.2, 0.3, 4, 0, 0.52, 1);
       if (E.rnd() < dt * 10) E.fxPart(u.x + E.rr(-0.35, 0.35), y + E.rr(0.1, 0.6), u.z + E.rr(-0.35, 0.35), 0, E.rr(0.5, 1.4), 0, E.rr(0.5, 1), 0.04, 0.9, 1.6, 2.6, { drag: 1 });
+    }
+    if (b.includes('shroud')) {
+      // Grave-cloth: a pale violet haze, and the unit greys out like a ghost.
+      const k = 0.7 + 0.3 * Math.sin(this.t * 4 + u.id);
+      E.FX.add.push(u.x, y + 0.9 * sc, u.z, 1.8 * sc, 2.2 * sc, 0, 0, 0.9 * k, 0.6 * k, 1.5 * k, 0.3, 2, 0, 0, 0);
+      if (E.rnd() < dt * 12) E.fxPart(u.x + E.rr(-0.35, 0.35), y + E.rr(0.2, 1.4), u.z + E.rr(-0.35, 0.35), 0, E.rr(0.3, 0.9), 0, E.rr(0.5, 0.9), 0.05, 1.3, 0.8, 2.1, { drag: 1 });
+      tint = [1.1, 1.0, 1.5];
     }
     if (b.includes('bulwark')) E.FX.add.push(u.x, y + 0.05, u.z, 1.1, 1.1, 0, 0, 1.2, 0.9, 0.35, 0.18, 4, 0, 0.52, 1);
     if (b.includes('haste') && E.rnd() < dt * 14) E.fxPart(u.x + E.rr(-0.2, 0.2), y + E.rr(0.1, 0.4), u.z + E.rr(-0.2, 0.2), 0, E.rr(0.2, 0.6), 0, 0.4, 0.04, 1.2, 2, 0.9, { drag: 2 });

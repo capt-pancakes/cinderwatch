@@ -1,5 +1,6 @@
 // Creating, finding, damaging and removing units.
 
+import { reap } from './abilities';
 import { BOSS, bossSlain } from './boss';
 import { levelForXp, RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
@@ -149,6 +150,8 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
       ctx.events.push({ t: 'buff', dst: dst.id, buff: 'shield', on: false });
     }
   }
+  // Deathly Shroud: nothing takes the shrouded below 1 health.
+  if (dst.hp - amount < 1 && dst.buffs.some((b) => b.key === 'shroud')) amount = Math.max(0, dst.hp - 1);
   tally(ctx, src, dst, Math.min(amount, Math.max(0, dst.hp)));
   dst.hp -= amount;
   ctx.events.push({ t: 'hit', src: src.id, dst: dst.id, amount, kind, ...(over ? { over } : {}), ...(absorbed ? { absorbed } : {}) });
@@ -175,6 +178,7 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
     if (p && p.team !== dst.team) p.kills++;
   }
   shareXp(ctx, dst);
+  reap(ctx, dst);
   if (dst.kind === BOSS) bossSlain(ctx, dst, src.id);
   if (dst.kind === 'core' && ctx.state.winner === null) {
     const winner = (1 - dst.team) as Team;

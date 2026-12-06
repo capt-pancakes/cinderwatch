@@ -12,7 +12,7 @@ import { armor, maxHp, moveSpeed } from './stats';
 const field: MapSpec = { name: 'field', seed: 0, w: 60, h: 60, cell: 0.5, obstacles: [], blockers: [], lanes: [], structures: [], spawns: [{ x: -25, z: 0 }, { x: 25, z: 0 }] };
 
 /** A hero for player 0 at the left spawn (unit 1), plus `units`. */
-function arena(hero: 'warden' | 'stormcaller' | 'ranger', ...units: UnitSpawn[]): Sim {
+function arena(hero: 'warden' | 'stormcaller' | 'ranger' | 'gravecaller', ...units: UnitSpawn[]): Sim {
   return createSim({ seed: 3, map: field, players: [{ id: 0, team: 0, hero }], units });
 }
 const S = (sim: Sim) => sim.state as State;
@@ -321,5 +321,60 @@ describe('the Ranger', () => {
     ev = run(s2, ticks(1.5), [{ t: 'move', unit: 1, x: -25, z: 5 }]);
     expect(of(ev, 'impact').some((e) => e.ability === 'deadeye')).toBe(false);
     expect(player(s2).abilities[3]!.cd).toBe(0);
+  });
+});
+
+describe('the Gravecaller', () => {
+  const friend = (x: number, z: number): UnitSpawn => ({ kind: 'footman', team: 0, x, z, orders: [{ t: 'hold' }] });
+
+  it('Soul Drain hurts an enemy and heals her as much', () => {
+    const sim = arena('gravecaller', foe(-21, 0));
+    learn(sim, 1);
+    const h = unit(sim, 1)!;
+    h.hp = 200;
+    run(sim, ticks(0.5), [{ t: 'cast', unit: 1, slot: 0, target: 2 }]);
+    const dmg = atLevel(ABILITIES.soulDrain.values.damage, 1);
+    expect(unit(sim, 2)!.hp).toBeCloseTo(maxHp(unit(sim, 2)!) - dmg, 0);
+    expect(h.hp).toBeGreaterThan(200 + dmg - 1);
+  });
+
+  it('Mend heals an ally or herself, never an enemy', () => {
+    const sim = arena('gravecaller', friend(-22, 0), foe(-20, 2));
+    learn(sim, 0, 1);
+    const f = unit(sim, 2)!;
+    f.hp = 50;
+    run(sim, ticks(0.5), [{ t: 'cast', unit: 1, slot: 1, target: 2 }]);
+    expect(f.hp).toBe(50 + atLevel(ABILITIES.mend.values.heal, 1));
+    player(sim).abilities[1]!.cd = 0;
+    const ev = run(sim, 1, [{ t: 'cast', unit: 1, slot: 1, target: 3 }]);
+    expect(ev).toContainEqual({ t: 'rejected', player: 0, reason: 'must target an ally' });
+  });
+
+  it('Harvest feeds her on enemies dying nearby', () => {
+    const sim = arena('gravecaller', foe(-23, 0));
+    learn(sim, 0, 0, 1);
+    const h = unit(sim, 1)!;
+    h.hp = 300;
+    h.mana = 10;
+    unit(sim, 2)!.hp = 1;
+    run(sim, ticks(2), [{ t: 'attack', unit: 1, target: 2 }]);
+    expect(unit(sim, 2)).toBeUndefined();
+    expect(h.mana).toBeGreaterThan(10 + atLevel(ABILITIES.harvest.values.mana, 1) - 0.01);
+  });
+
+  it('Deathly Shroud keeps her side above 1 health for its duration', () => {
+    const sim = arena('gravecaller', friend(-23, 0), { kind: 'golem', team: 2, x: -23, z: 1.2 });
+    learn(sim, 0, 0, 0, 1);
+    const f = unit(sim, 2)!, g = unit(sim, 3)!;
+    run(sim, ticks(0.4), [{ t: 'cast', unit: 1, slot: 3 }]);
+    expect(f.buffs.some((b) => b.key === 'shroud')).toBe(true);
+    // The golem beats on a footman one blow from death.
+    f.hp = 30;
+    g.orders = [{ t: 'attack', target: f.id, auto: false }];
+    run(sim, ticks(2.5));
+    expect(f.dead).toBe(false);
+    expect(f.hp).toBeGreaterThanOrEqual(1);
+    run(sim, ticks(3));
+    expect(unit(sim, 2)).toBeUndefined();
   });
 });

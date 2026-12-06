@@ -140,6 +140,10 @@ function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] 
     return act(Math.hypot(me.x - home.x, me.z - home.z) > 2 ? { t: 'move', unit: me.id, x: home.x, z: home.z } : null);
   }
 
+  // 1b. A teammate (or itself) in trouble: heal or protect it.
+  const aid = spell(v, 'support');
+  if (aid) return act(aid);
+
   // 2. A fight worth taking.
   const foe = fightTarget(v);
   if (foe) return act(spell(v, 'fight', foe) ?? kite(v, foe) ?? { t: 'attack', unit: me.id, target: foe.id });
@@ -192,6 +196,7 @@ function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] 
 const BUILDS: Record<string, readonly ItemKey[]> = {
   warden: ['salve', 'swiftBoots', 'cuirass', 'rubyCharm', 'ironBlade', 'wardplate', 'emberBlade', 'bloodheart'],
   ranger: ['salve', 'swiftBoots', 'quickGloves', 'ironBlade', 'rubyCharm', 'emberBlade', 'windTreads', 'bloodheart'],
+  gravecaller: ['clarity', 'salve', 'swiftBoots', 'sapphire', 'rubyCharm', 'stormcrown', 'wardplate', 'bloodheart'],
   stormcaller: ['clarity', 'salve', 'swiftBoots', 'sapphire', 'rubyCharm', 'stormcrown', 'bloodheart', 'windTreads'],
 };
 const DEFAULT_BUILD: readonly ItemKey[] = ['salve', 'swiftBoots', 'rubyCharm', 'cuirass', 'ironBlade', 'wardplate', 'bloodheart', 'emberBlade'];
@@ -469,7 +474,8 @@ function harassTarget(v: View): Unit | undefined {
 
 // ------------------------------------------------------------------ spells
 
-type Why = 'fight' | 'farm' | 'push' | 'escape';
+/** `support`: keep teammates (or itself) alive. */
+type Why = 'fight' | 'farm' | 'push' | 'escape' | 'support';
 
 /**
  * A cast that helps with `why`, or null. Each ability knows when it's worth it.
@@ -608,6 +614,33 @@ const USES: Record<string, Use> = {
     const ax = v.me.x - foe.x, az = v.me.z - foe.z, al = Math.hypot(ax, az) || 1;
     const dx = hx / hl + ax / al, dz = hz / hl + az / al, l = Math.hypot(dx, dz) || 1;
     return { t: 'cast', unit: v.me.id, slot, x: v.me.x + (dx / l) * def.range, z: v.me.z + (dz / l) * def.range };
+  },
+  soulDrain(v, why, def, _l, slot, t) {
+    if (why === 'fight' && t && edgeDist(v.me, t) <= def.range + 1) return { t: 'cast', unit: v.me.id, slot, target: t.id };
+    // Hurt in lane: drink from a creep.
+    if (why === 'farm' && hpFrac(v.me) < 0.7 && v.me.mana > maxMana(v.me) * 0.4) {
+      const c = v.foeCreeps.find((o) => edgeDist(v.me, o) <= def.range && !towerCovering(v, o.x, o.z, 0));
+      if (c) return { t: 'cast', unit: v.me.id, slot, target: c.id };
+    }
+    return null;
+  },
+  mend(v, why, def, lvl, slot) {
+    if (why !== 'support' && why !== 'escape') return null;
+    // The most hurt hero within reach (itself included) that the heal won't be wasted on.
+    const heal = atLevel(def.values['heal']!, lvl);
+    let best: Unit | undefined;
+    for (const h of [v.me, ...v.allyHeroes]) {
+      if (edgeDist(v.me, h) > def.range + 1 || hpFrac(h) > 0.6 || maxHp(h) - h.hp < heal * 0.7) continue;
+      if (!best || hpFrac(h) < hpFrac(best)) best = h;
+    }
+    return best ? { t: 'cast', unit: v.me.id, slot, target: best.id } : null;
+  },
+  deathlyShroud(v, why, def, _l, slot) {
+    if (why !== 'support' && why !== 'escape') return null;
+    // A hero of ours about to die, with an enemy hero on it.
+    const r = def.radius ?? 7;
+    const dying = [v.me, ...v.allyHeroes].some((h) => dist(h, v.me) <= r - 0.5 && hpFrac(h) < 0.25 && v.foeHeroes.some((f) => dist(f, h) < 7));
+    return dying ? { t: 'cast', unit: v.me.id, slot } : null;
   },
   deadeye(v, why, def, lvl, slot, t) {
     if (why !== 'fight' || !t || edgeDist(v.me, t) > def.range) return null;

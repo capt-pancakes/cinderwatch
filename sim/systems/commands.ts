@@ -4,7 +4,7 @@
 import { clamp } from '../../shared/math';
 import type { CommandEnvelope } from '../../shared/protocol';
 import { ATK_NONE, type Order } from '../state';
-import { abilityDef } from '../../shared/data/abilities';
+import { abilityDef, targetsUnit } from '../../shared/data/abilities';
 import { canLevel, castProblem, heroPlayer } from '../abilities';
 import { findLive } from '../units';
 import { buy, sell, useItem } from '../items';
@@ -98,7 +98,7 @@ export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
         x = p.x;
         z = p.z;
       }
-      order = { t: 'cast', slot: cmd.slot, target: def.targeting === 'unit' ? cmd.target! : 0, x, z };
+      order = { t: 'cast', slot: cmd.slot, target: targetsUnit(def) ? cmd.target! : 0, x, z };
       queue = !!cmd.queue;
       break;
     }

@@ -429,6 +429,28 @@ Part 5, buyback and map themes, is done:
   - the jungle creatures' colouring (white wolves and blue golems in Frostfall, for example).
   - `#biome=0..4` still picks one directly.
 
+Part 6, a fourth hero, is done:
+- **The Gravecaller:** a ranged support (range 5, 46 damage), the first hero built to keep others alive.
+  - **Q Soul Drain:** 85–205 damage to an enemy within 6, and the caster heals by as much as it took.
+  - **W Mend:** heals an ally (or yourself) within 7 for 110–290.
+  - **E Harvest:** passive. Each enemy that dies within 8 gives 8–20 health and 4–10 mana; five times as much for a hero.
+  - **R Deathly Shroud:** for 3 / 4 / 5 s, nothing can bring the caster or allies within 7 below 1 health.
+- **New ability kind:** `ally` targeting, for spells cast on a friendly unit (yourself included; not on structures). `targetsUnit()` covers both unit kinds.
+- **Bots:**
+  - A new "support" step comes before fighting.
+  - They Mend the most hurt hero in range (under 60%, missing most of the heal).
+  - They Shroud when an ally hero nearby is under 25% with an enemy hero close.
+  - They Soul Drain heroes in a fight, and creeps when hurt.
+  - They have a build for the Gravecaller.
+- **Frontend:**
+  - The Gravecaller is drawn with a staff, hood and robe, in violet, with a green light.
+  - Soul Drain is a green stream from the victim into the caster. Mend is a ring and rising motes. Harvest is a wisp from the body. Shroud is a violet ring, and shrouded units glow pale violet.
+  - Ally spells aim at friends. Pressing an ally spell's key a second time casts it on yourself.
+- **Balance (bot vs bot):**
+  - One lane: the Gravecaller loses to the Stormcaller and the Ranger, and is about even with the Warden. Those games are won by clearing waves, which it can't.
+  - 3v3 on the full map, Gravecaller in place of the Ranger, 10 seeds: 2 losses and 8 draws at 40 minutes.
+  - It is weakest alone, as a support should be; playtesting will decide.
+
 ### Later: Multiplayer
 - Run `sim/` on a Node server behind a `WebSocketBridge`.
 - Send snapshot diffs.

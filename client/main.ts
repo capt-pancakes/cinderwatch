@@ -11,7 +11,7 @@
 //   Space                 follow hero     Wheel     zoom      Screen edge / middle-drag: pan
 //   F5                    restart
 
-import { abilityDef, atLevel } from '../shared/data/abilities';
+import { abilityDef, atLevel, targetsUnit, type AbilityDef } from '../shared/data/abilities';
 import { itemDef } from '../shared/data/items';
 import { BOT_LEVELS, isBotLevel, type BotLevel } from '../shared/data/bots';
 import { RULES } from '../shared/data/rules';
@@ -209,7 +209,19 @@ function pressAbility(slot: number, queue: boolean): void {
     send({ t: 'cast', unit: hero.id, slot, queue });
     return;
   }
+  // An ally spell's key pressed twice casts it on yourself.
+  if (def.targeting === 'ally' && aiming === slot) {
+    aiming = -1;
+    send({ t: 'cast', unit: hero.id, slot, target: hero.id, queue });
+    return;
+  }
   aiming = aiming === slot ? -1 : slot;
+}
+
+/** The unit under a screen point that a unit-targeted ability could take: an enemy, or for ally spells a friend (yourself included). */
+function spellTarget(def: AbilityDef, hero: UnitState, sx: number, sy: number): UnitState | undefined {
+  const ally = def.targeting === 'ally';
+  return world.unitAt(sx, sy, cur.units, (u) => (ally ? u.team === hero.team : u.team !== hero.team) && unitDef(u.kind).category !== 'structure');
 }
 
 /** Fire the aimed ability at a screen point. Returns whether it was sent. */
@@ -217,14 +229,14 @@ function fireAim(sx: number, sy: number, queue: boolean): boolean {
   const hero = myHero(), a = cur.players[0]?.abilities[aiming];
   if (!hero || !a) return false;
   const def = abilityDef(a.key);
-  if (def.targeting === 'unit') {
-    const foe = world.unitAt(sx, sy, cur.units, (u) => u.team !== hero.team && unitDef(u.kind).category !== 'structure');
+  if (targetsUnit(def)) {
+    const foe = spellTarget(def, hero, sx, sy);
     if (!foe) {
-      hud.toast(`${def.name} needs an enemy`);
+      hud.toast(def.targeting === 'ally' ? `${def.name} needs an ally (press again to cast on yourself)` : `${def.name} needs an enemy`);
       return false;
     }
     send({ t: 'cast', unit: hero.id, slot: aiming, target: foe.id, queue });
-    world.marker(foe.x, foe.z, 'attack');
+    world.marker(foe.x, foe.z, def.targeting === 'ally' ? 'move' : 'attack');
   } else {
     const p = world.groundAt(sx, sy);
     if (!p) return false;
@@ -382,8 +394,8 @@ function frame(now: number): void {
   const aimed = cur.players[0]?.abilities[aiming];
   if (hero && aimed) {
     const def = abilityDef(aimed.key), at = cam.mx >= 0 ? world.groundAt(cam.mx, cam.my) : null;
-    if (def.targeting === 'unit') {
-      const foe = cam.mx >= 0 ? world.unitAt(cam.mx, cam.my, cur.units, (u) => u.team !== hero.team && unitDef(u.kind).category !== 'structure') : undefined;
+    if (targetsUnit(def)) {
+      const foe = cam.mx >= 0 ? spellTarget(def, hero, cam.mx, cam.my) : undefined;
       world.aim = { x: hero.x, z: hero.z, range: def.range + unitDef(hero.kind).radius, ok: !!foe, ...(foe ? { at: { x: foe.x, z: foe.z } } : at ? { at } : {}) };
     } else {
       // Direction abilities reach toward the cursor, no further than their range.

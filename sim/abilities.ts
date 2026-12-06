@@ -1,13 +1,13 @@
 // Hero abilities: learning them, checking a cast, and what each one does.
 // The numbers are in shared/data/abilities.ts.
 
-import { ABILITIES, abilityDef, atLevel, maxAbilityLevel, type AbilityDef } from '../shared/data/abilities';
+import { ABILITIES, abilityDef, atLevel, maxAbilityLevel, targetsUnit, type AbilityDef } from '../shared/data/abilities';
 import { abilityLevelCap } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
 import { TICK_RATE, type AbilityState, type PlayerState } from '../shared/protocol';
 import { rngRange } from '../shared/rng';
 import { addBuff } from './buffs';
-import { manaRegen, maxMana } from './stats';
+import { manaRegen, maxHp, maxMana } from './stats';
 import { forNear } from './spatial';
 import type { Buff, Order, Unit } from './state';
 import { dealDamage, edgeDist, findLive, spawnUnit } from './units';
@@ -48,6 +48,12 @@ export function castProblem(ctx: Ctx, u: Unit, slot: number, target: number): st
   if (def.targeting === 'passive') return `${def.name} is passive`;
   if (a.cd > 0) return `${def.name} is not ready`;
   if (u.mana < atLevel(def.mana, a.level)) return 'not enough mana';
+  if (def.targeting === 'ally') {
+    const t = findLive(ctx.state, target);
+    if (!t) return `no target ${target}`;
+    if (t.team !== u.team) return 'must target an ally';
+    if (unitDef(t.kind).category === 'structure') return 'cannot target a structure';
+  }
   if (def.targeting === 'unit') {
     const t = findLive(ctx.state, target);
     if (!t) return `no target ${target}`;
@@ -63,7 +69,7 @@ export function castAim(ctx: Ctx, u: Unit, o: CastOrder): { x: number; z: number
   const p = heroPlayer(ctx, u), a = p?.abilities[o.slot];
   if (!a) return null;
   const def = abilityDef(a.key);
-  if (def.targeting === 'unit') {
+  if (targetsUnit(def)) {
     const t = findLive(ctx.state, o.target);
     if (!t) return null;
     return { x: t.x, z: t.z, inRange: edgeDist(u, t) <= def.range };
@@ -89,7 +95,7 @@ export function fireCast(ctx: Ctx, u: Unit, o: CastOrder): boolean {
   if (!aim) return false;
   u.mana -= atLevel(def.mana, lvl);
   a.cd = atLevel(def.cooldown, lvl);
-  const t = def.targeting === 'unit' ? findLive(ctx.state, o.target) : undefined;
+  const t = targetsUnit(def) ? findLive(ctx.state, o.target) : undefined;
   ctx.events.push({ t: 'cast', src: u.id, ability: a.key, x: aim.x, z: aim.z, ...(t ? { target: t.id } : {}) });
   const cast = CASTS[a.key as keyof typeof CASTS];
   cast(ctx, u, lvl, def, aim.x, aim.z, t);
@@ -238,6 +244,36 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
     // Passive: see auras().
   },
 
+  soulDrain(ctx, u, lvl, def, _x, _z, t) {
+    if (!t) return;
+    const before = t.hp;
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'soulDrain', x: t.x, z: t.z, ids: [t.id] });
+    dealDamage(ctx, u, t, v(def, 'damage', lvl), 'magic');
+    // Heals what it took (a shield's share included), up to the spell's damage.
+    u.hp = Math.min(maxHp(u), u.hp + Math.min(v(def, 'damage', lvl), Math.max(0, before - t.hp)));
+  },
+
+  mend(ctx, u, lvl, def, _x, _z, t) {
+    if (!t) return;
+    t.hp = Math.min(maxHp(t), t.hp + v(def, 'heal', lvl));
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'mend', x: t.x, z: t.z, ids: [t.id] });
+  },
+
+  harvest() {
+    // Passive: see reap().
+  },
+
+  deathlyShroud(ctx, u, lvl, def) {
+    const r = def.radius ?? 0, ids: number[] = [];
+    for (const o of ctx.state.units) {
+      if (o.dead || o.team !== u.team || unitDef(o.kind).category === 'structure') continue;
+      if (Math.hypot(o.x - u.x, o.z - u.z) > r) continue;
+      addBuff(ctx, o, { key: 'shroud', src: u, duration: v(def, 'duration', lvl) });
+      ids.push(o.id);
+    }
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'deathlyShroud', x: u.x, z: u.z, ids });
+  },
+
   deadeye(ctx, u, lvl, def, _x, _z, t) {
     if (!t) return;
     ctx.events.push({ t: 'impact', src: u.id, ability: 'deadeye', x: t.x, z: t.z, ids: [t.id] });
@@ -293,6 +329,21 @@ export function chargeHits(ctx: Ctx, u: Unit, b: Buff): void {
     const side = Math.sign(b.vx * (o.z - u.z) - b.vz * (o.x - u.x)) || 1;
     knock(ctx, u, o, -b.vz * side, b.vx * side, v(def, 'knock', b.level));
     addBuff(ctx, o, { key: 'stun', src: u, duration: v(def, 'stun', b.level) });
+  }
+}
+
+/** Harvest: `dead` has just died. Every enemy Gravecaller near it feeds on it. */
+export function reap(ctx: Ctx, dead: Unit): void {
+  if (unitDef(dead.kind).category === 'structure') return;
+  const def = ABILITIES.harvest, r = def.radius, hero = unitDef(dead.kind).category === 'hero' ? 5 : 1;
+  for (const p of ctx.state.players) {
+    const a = p.abilities.find((ab) => ab.key === 'harvest');
+    if (!a || a.level === 0 || p.hero === null) continue;
+    const u = findLive(ctx.state, p.hero);
+    if (!u || u.team === dead.team || Math.hypot(u.x - dead.x, u.z - dead.z) > r) continue;
+    u.hp = Math.min(maxHp(u), u.hp + v(def, 'health', a.level) * hero);
+    u.mana = Math.min(maxMana(u), u.mana + v(def, 'mana', a.level) * hero);
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'harvest', x: dead.x, z: dead.z });
   }
 }
 

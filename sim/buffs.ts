@@ -12,6 +12,7 @@
 //   dash     leaping along (vx, vz) (Vault); can't act meanwhile
 //   haste    moves `value` (a fraction) faster
 //   quickdraw  attacks `value` (a fraction) faster (refreshed while learned)
+//   shroud   can't be brought below 1 health (Deathly Shroud; see dealDamage)
 //   jotunsFrost  the boss's reward: more damage, armor and regen (RULES.bossReward; see stats.ts)
 
 import { isBlocked } from '../shared/map/grid';

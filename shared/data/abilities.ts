@@ -9,6 +9,8 @@ export type Targeting =
   | 'none'
   /** An enemy unit. */
   | 'unit'
+  /** A friendly unit (the caster included); never a structure. */
+  | 'ally'
   /** A spot on the ground. */
   | 'point'
   /** Always on once learned: can't be cast. */
@@ -118,9 +120,38 @@ export const ABILITIES = {
     values: { damage: [250, 350, 450] },
     text: 'Takes careful aim, then fires a shot that never misses, for {damage} damage. Moving or being stunned while aiming spoils it.',
   },
+
+  // ------------------------------------------------------------ Gravecaller
+  soulDrain: {
+    name: 'Soul Drain', targeting: 'unit', range: 6, castPoint: 0.3,
+    cooldown: [9, 8, 7, 6], mana: [80, 90, 100, 110],
+    values: { damage: [85, 125, 165, 205] },
+    text: 'Tears the life from an enemy for {damage} damage, and heals you as much.',
+  },
+  mend: {
+    name: 'Mend', targeting: 'ally', range: 7, castPoint: 0.25,
+    cooldown: [12, 11, 10, 9], mana: [90, 100, 110, 120],
+    values: { heal: [110, 170, 230, 290] },
+    text: 'Knits an ally\'s wounds (or your own), healing {heal} health.',
+  },
+  harvest: {
+    name: 'Harvest', targeting: 'passive', range: 0, radius: 8, castPoint: 0,
+    cooldown: [0, 0, 0, 0], mana: [0, 0, 0, 0],
+    values: { health: [8, 12, 16, 20], mana: [4, 6, 8, 10] },
+    text: 'Each enemy that dies near you gives you {health} health and {mana} mana; five times as much for a hero.',
+  },
+  deathlyShroud: {
+    name: 'Deathly Shroud', targeting: 'none', ult: true, range: 0, radius: 7, castPoint: 0.2,
+    cooldown: [80, 70, 60], mana: [150, 175, 200],
+    values: { duration: [3, 4, 5] },
+    text: 'Wraps you and your allies nearby in grave-cloth. For {duration} s, nothing can bring them below 1 health.',
+  },
 } as const satisfies Record<string, AbilityDef>;
 
 export type AbilityKey = keyof typeof ABILITIES;
+
+/** Whether an ability is cast at a unit (an enemy or an ally) rather than a point or nothing. */
+export const targetsUnit = (def: AbilityDef): boolean => def.targeting === 'unit' || def.targeting === 'ally';
 
 export function abilityDef(key: string): AbilityDef {
   const d = (ABILITIES as Record<string, AbilityDef>)[key];
