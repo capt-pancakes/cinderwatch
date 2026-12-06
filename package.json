@@ -20,7 +20,8 @@
     "smoke": "node tools/smoke.mjs",
     "server": "tsx server/main.ts",
     "e2e:net": "tsx tools/net-e2e.ts",
-    "e2e:lobby": "tsx tools/lobby-e2e.ts"
+    "e2e:lobby": "tsx tools/lobby-e2e.ts",
+    "matches": "tsx tools/matches.ts"
   },
   "dependencies": {
     "three": "^0.170.0",

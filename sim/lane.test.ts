@@ -130,7 +130,7 @@ describe('structures', () => {
       units: [{ kind: 'warden', team: 0, x: -3, z: 0, owner: 0 }],
     });
     sim.step([{ player: 0, cmd: { t: 'attack', unit: 2, target: 1 } }]);
-    const events = steps(sim, 240 * TICK_RATE);
+    const events = steps(sim, 300 * TICK_RATE); // (slow: a lone hero, and the core fortified in the first minutes)
     expect(events).toContainEqual({ t: 'victory', team: 0 });
     expect(sim.state.winner).toBe(0);
     const tick = sim.state.tick;

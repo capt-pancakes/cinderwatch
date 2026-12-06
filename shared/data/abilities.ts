@@ -89,7 +89,7 @@ export const ABILITIES = {
   callGuard: {
     name: 'Call the Guard', targeting: 'point', range: 5, castPoint: 0.4,
     cooldown: [30, 28, 26, 24], mana: [110, 120, 130, 140],
-    values: { count: [1, 2, 2, 3], duration: [25, 25, 30, 30] },
+    values: { count: [1, 1, 2, 2], duration: [20, 20, 25, 25] },
     text: 'Calls {count} guards to the spot. They fight for {duration} s.',
   },
   cinderfall: {

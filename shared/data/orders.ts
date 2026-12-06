@@ -99,9 +99,9 @@ export const ORDERS = {
   },
   // ------------------------------------------------------------- Boneherd
   raiseDead: {
-    name: 'Raise Dead', who: ['boneherd'], targeting: 'lane', cost: 10, resource: 'corpses', cooldown: [0], spawn: true,
+    name: 'Raise Dead', who: ['boneherd'], targeting: 'lane', cost: 12, resource: 'corpses', cooldown: [0], spawn: true,
     units: ['skeleton', 'skeleton', 'skeleton', 'skeleton'],
-    text: 'Four skeletons from 10 corpses.',
+    text: 'Four skeletons from 12 corpses.',
   },
   corpseOgre: {
     name: 'Corpse Ogre', who: ['boneherd'], targeting: 'lane', cost: 35, resource: 'corpses', cooldown: [90], spawn: true,
@@ -110,7 +110,7 @@ export const ORDERS = {
   },
   // ------------------------------------------------------------ Puppeteer
   dominate: {
-    name: 'Dominate', who: ['puppeteer'], targeting: 'enemy', cost: 90, cooldown: [25, 20, 15], range: 9, ranks: [1, 5, 8],
+    name: 'Dominate', who: ['puppeteer'], targeting: 'enemy', cost: 60, cooldown: [20, 16, 12], range: 9, ranks: [1, 5, 8],
     values: { duration: 15, neutralLevel: 5 },
     text: 'Takes an enemy creep within 9 for 15 s: it turns and fights for you. From level 5, a jungle monster too.',
   },

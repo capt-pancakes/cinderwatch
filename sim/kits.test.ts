@@ -108,15 +108,19 @@ describe('S5 unit: experience by the spec\'s sources', () => {
   const ctxOf = (sim: Sim): Ctx => ({ state: S(sim), world: buildWorld(field), events: [], dt: 1 / TICK_RATE, moved: new Set(), index: buildIndex(S(sim).units), invulnerable: computeInvulnerable(S(sim)), vision: computeVision(S(sim)) });
   const hero = (sim: Sim, id: number) => S(sim).units.find((u) => u.id === S(sim).players[id]!.hero)!;
 
-  it('a mob: 12 to the hero that lands the blow, and nobody else', async () => {
+  it('a mob: 12 to the hero that lands the blow, and 6 more split between the enemy heroes near it; none for heroes far off', async () => {
     const { dealDamage } = await import('./units');
-    const sim = xpRun('vanguard', [{ kind: 'footman', team: 1, x: -24, z: 0, orders: [{ t: 'hold' }] }]);
-    const mob = S(sim).units.find((u) => u.kind === 'footman')!;
-    hero(sim, 1).x = -24;
-    mob.hp = 1;
-    dealDamage(ctxOf(sim), hero(sim, 0), mob, 50, 'physical');
-    expect(S(sim).players[0]!.xp).toBe(RULES.xp.mobLastHit);
-    expect(S(sim).players[1]!.xp).toBe(0);
+    for (const far of [false, true]) {
+      const sim = xpRun('vanguard', [{ kind: 'footman', team: 1, x: -24, z: 0, orders: [{ t: 'hold' }] }]);
+      const mob = S(sim).units.find((u) => u.kind === 'footman')!;
+      hero(sim, 1).x = far ? 0 : -24;
+      mob.hp = 1;
+      dealDamage(ctxOf(sim), hero(sim, 0), mob, 50, 'physical');
+      const near = far ? 1 : 2;
+      expect(S(sim).players[0]!.xp).toBe(RULES.xp.mobLastHit + RULES.xp.mobNearby / near);
+      expect(S(sim).players[1]!.xp).toBe(far ? 0 : RULES.xp.mobNearby / near);
+      expect(S(sim).players[2]!.xp).toBe(0); // the mob's own side gets nothing
+    }
   });
 
   it('a Fighter kill: 60 split between the killing side\'s heroes nearby; a Commander kill: 90', async () => {

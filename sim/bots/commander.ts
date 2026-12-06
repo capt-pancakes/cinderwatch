@@ -70,7 +70,7 @@ function huntFor(ctx: Ctx, p: PlayerState, me: Unit): Unit | undefined {
   let best: Unit | undefined, bestD = Infinity;
   for (const u of state.units) {
     if (u.dead || u.team !== 1 - p.team || u.owner !== null || unitDef(u.kind).category !== 'creep') continue;
-    if (!towers.some((t) => Math.hypot(t.x - u.x, t.z - u.z) < 7)) continue;
+    if (!towers.some((t) => Math.hypot(t.x - u.x, t.z - u.z) < 9)) continue;
     // Not into a fight with an enemy hero.
     if (state.units.some((h) => !h.dead && h.team === 1 - p.team && unitDef(h.kind).category === 'hero' && Math.hypot(h.x - u.x, h.z - u.z) < 8)) continue;
     const d = Math.hypot(u.x - me.x, u.z - me.z);

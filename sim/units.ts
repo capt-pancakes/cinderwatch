@@ -5,7 +5,7 @@ import { commanderOf, harvestCorpse, heroOf, killIncome } from './roles';
 import { addXp } from './xp';
 export { addXp } from './xp';
 import { campCleared } from './camps';
-import { DAMAGE_BUFFS } from './buffs';
+import { addBuff, DAMAGE_BUFFS } from './buffs';
 import { RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
 import type { DamageKind, EntityId, PlayerId, SimEvent, Team, UnitTeam } from '../shared/protocol';
@@ -140,6 +140,8 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
     if (caster?.gear) raw *= spellAmp(caster);
   }
   const hit = { amount: kind === 'physical' ? raw * armorMultiplier(armor(dst)) : raw, absorbed: 0 };
+  // Early on, towers and cores are fortified (RULES.structures).
+  if (ctx.state.tick < RULES.structures.fortifiedUntil * 60 * TICK_RATE && unitDef(dst.kind).category === 'structure') hit.amount *= 1 - RULES.structures.fortified;
   for (const [key, def] of DAMAGE_BUFFS) {
     const b = dst.buffs.find((x) => x.key === key);
     if (b) def.onDamage!(ctx, dst, b, hit);
@@ -187,6 +189,7 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
     campCleared(ctx, dst.camp, src.id, killerTeam === 0 || killerTeam === 1 ? killerTeam : undefined);
   }
   if (dst.kind === BOSS) bossSlain(ctx, dst, src.id);
+  if (dst.kind === 'tower') exposeCore(ctx, dst.team);
   if (dst.kind === 'core' && ctx.state.winner === null) {
     const winner = (1 - dst.team) as Team;
     ctx.state.winner = winner;
@@ -215,6 +218,15 @@ function provoke(ctx: Ctx, camp: number, attacker: EntityId): void {
   }
 }
 
+/** A side lost a tower: its core loses armor for every tower the side has lost (RULES.structures). */
+function exposeCore(ctx: Ctx, team: number): void {
+  const core = ctx.state.units.find((u) => !u.dead && u.kind === 'core' && u.team === team);
+  if (!core) return;
+  const had = ctx.state.map.structures.filter((st) => st.kind === 'tower' && st.team === team).length;
+  const left = ctx.state.units.filter((u) => !u.dead && u.kind === 'tower' && u.team === team).length;
+  addBuff(ctx, core, { key: 'exposed', src: core, duration: 1e6, value: (had - left) * RULES.structures.coreArmorPerTower });
+}
+
 /** Experience for a death, split between the enemy heroes close enough to see it. */
 /**
  * Experience for a death (spec 11.6): a mob's goes to the hero that landed
@@ -226,6 +238,15 @@ function shareXp(ctx: Ctx, dead: Unit, killer: Unit | undefined): void {
   if (def.category === 'creep') {
     const h = heroOf(ctx.state, killer), p = h ? ctx.state.players.find((q) => q.hero === h.id) : undefined;
     if (p && p.team !== dead.team) addXp(ctx, p, X.mobLastHit);
+    // Being in lane counts too: a share for every enemy hero close by (not for a ward).
+    if (dead.kind !== 'hexWard') {
+      const near = ctx.state.players.filter((q) => {
+        if (q.team === dead.team || q.hero === null || (q.team !== 0 && q.team !== 1)) return false;
+        const u = findLive(ctx.state, q.hero);
+        return !!u && Math.hypot(u.x - dead.x, u.z - dead.z) <= RULES.xpRange;
+      });
+      for (const q of near) addXp(ctx, q, X.mobNearby / near.length);
+    }
     return;
   }
   const amount = dead.kind === BOSS ? X.boss : def.category === 'hero' ? (def.hero?.role === 'commander' ? X.commanderKill : X.fighterKill) : 0;

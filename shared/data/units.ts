@@ -77,7 +77,7 @@ export interface UnitDef {
 export const UNITS = {
   warden: {
     name: 'Warden', category: 'hero',
-    hp: 620, regen: 1.5, armor: 3, speed: 3.2, turnRate: 12, radius: 0.4, acquireRange: 5, bounty: 200, xp: 100,
+    hp: 650, regen: 1.5, armor: 3, speed: 3.2, turnRate: 12, radius: 0.4, acquireRange: 5, bounty: 200, xp: 100,
     attack: { damage: 48, kind: 'physical', range: 0.7, windup: 0.3, backswing: 0.35, interval: 1.1 },
     hero: {
       mana: 260, manaRegen: 1.0,
@@ -88,10 +88,10 @@ export const UNITS = {
   },
   stormcaller: {
     name: 'Stormcaller', category: 'hero',
-    hp: 540, regen: 1.0, armor: 2, speed: 3.1, turnRate: 12, radius: 0.38, acquireRange: 6, bounty: 200, xp: 100,
-    attack: { damage: 46, kind: 'physical', range: 5.5, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 14 },
+    hp: 510, regen: 1.0, armor: 2, speed: 3.1, turnRate: 12, radius: 0.38, acquireRange: 6, bounty: 200, xp: 100,
+    attack: { damage: 40, kind: 'physical', range: 5.5, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 14 },
     hero: {
-      mana: 380, manaRegen: 1.6,
+      mana: 380, manaRegen: 1.4,
       growth: { hp: 45, regen: 0.1, mana: 32, manaRegen: 0.12, damage: 2.5, armor: 0.25 },
       abilities: ['chainLightning', 'firebomb', 'callGuard', 'cinderfall'],
       blurb: 'A battle-mage from the storm spires. Lightning, fire, and guards on call.',
@@ -99,7 +99,7 @@ export const UNITS = {
   },
   ranger: {
     name: 'Ranger', category: 'hero',
-    hp: 500, regen: 1.0, armor: 1, speed: 3.3, turnRate: 13, radius: 0.36, acquireRange: 6, bounty: 200, xp: 100,
+    hp: 520, regen: 1.0, armor: 1, speed: 3.3, turnRate: 13, radius: 0.36, acquireRange: 6, bounty: 200, xp: 100,
     attack: { damage: 38, kind: 'physical', range: 5.0, windup: 0.3, backswing: 0.35, interval: 1.2, projectileSpeed: 18 },
     hero: {
       mana: 300, manaRegen: 1.2,
@@ -111,8 +111,8 @@ export const UNITS = {
   /** The spec's melee Fighter (11.1, 11.5, converted): tough, short reach, a dash in and a stance to hold. */
   vanguard: {
     name: 'Vanguard', category: 'hero',
-    hp: 620, regen: 1.6, armor: 3, speed: 3.2, turnRate: 12, radius: 0.4, acquireRange: 5, bounty: 200, xp: 100,
-    attack: { damage: 42, kind: 'physical', range: 0.8, windup: 0.3, backswing: 0.35, interval: 1.1 },
+    hp: 640, regen: 2.4, armor: 4, speed: 3.2, turnRate: 12, radius: 0.4, acquireRange: 5, bounty: 200, xp: 100,
+    attack: { damage: 58, kind: 'physical', range: 0.8, windup: 0.3, backswing: 0.35, interval: 1.1 },
     hero: {
       mana: 240, manaRegen: 1.0,
       growth: { hp: 62, regen: 0.18, mana: 18, manaRegen: 0.08, damage: 3.2, armor: 0.4 },
@@ -162,7 +162,7 @@ export const UNITS = {
   },
   puppeteer: {
     name: 'Puppeteer', category: 'hero',
-    hp: 500, regen: 1.2, armor: 2, speed: 3.1, turnRate: 13, radius: 0.38, acquireRange: 5, bounty: 150, xp: 120,
+    hp: 540, regen: 1.2, armor: 2, speed: 3.1, turnRate: 13, radius: 0.38, acquireRange: 5, bounty: 150, xp: 120,
     attack: { damage: 28, kind: 'magic', range: 4.5, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 14 },
     hero: {
       mana: 320, manaRegen: 1.5,
@@ -175,7 +175,7 @@ export const UNITS = {
   gravecaller: {
     name: 'Gravecaller', category: 'hero',
     hp: 600, regen: 1.5, armor: 3, speed: 3.0, turnRate: 12, radius: 0.38, acquireRange: 6, bounty: 200, xp: 100,
-    attack: { damage: 46, kind: 'physical', range: 5.0, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 12 },
+    attack: { damage: 42, kind: 'physical', range: 5.0, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 12 },
     hero: {
       mana: 340, manaRegen: 1.5,
       growth: { hp: 55, regen: 0.15, mana: 28, manaRegen: 0.12, damage: 2.4, armor: 0.3 },
@@ -237,7 +237,8 @@ export const UNITS = {
   guard: {
     name: 'Guard', category: 'creep',
     hp: 260, regen: 0, armor: 3, speed: 2.8, turnRate: 8, radius: 0.32, acquireRange: 5, bounty: 15, xp: 15,
-    attack: { damage: 18, kind: 'physical', range: 0.5, windup: 0.35, backswing: 0.35, interval: 1.0 },
+    // No siege bonus: summons fight, waves break towers.
+    attack: { damage: 18, kind: 'physical', range: 0.5, windup: 0.35, backswing: 0.35, interval: 1.0, vsStructure: 1 },
   },
   archer: {
     name: 'Archer', category: 'creep',
@@ -267,16 +268,16 @@ export const UNITS = {
     attack: { damage: 72, kind: 'physical', range: 0.8, windup: 0.6, backswing: 0.6, interval: 1.7 },
   },
   /**
-   * Spec 11.1, converted: 190 a shot against heroes (280 x 0.65 = 182, a touch
-   * more so that a lone melee fighter falls in 4 as the spec means, even with
-   * the few seconds of regeneration it gets meanwhile), 58.5 against
+   * Spec 11.1, converted: 200 a shot against heroes (280 x 0.65 = 182, a little
+   * more so that a lone melee fighter, the Vanguard and the Warden, falls in 4
+   * as the spec means, even with the regeneration it gets meanwhile), 58.5 against
    * everything else (a mob in 2).
    * Its shot is nearly instant (the spec's is hitscan).
    */
   tower: {
     name: 'Tower', category: 'structure',
     hp: 1170, hpByTier: [1170, 1560, 2080], regen: 0, armor: 6.7, speed: 0, turnRate: 1000, radius: 1.1, acquireRange: 5.6, bounty: 150, xp: 150,
-    attack: { damage: 58.5, vsHero: 190, kind: 'physical', range: 5.6, windup: 0.2, backswing: 0.2, interval: 1.6, projectileSpeed: 40 },
+    attack: { damage: 58.5, vsHero: 200, kind: 'physical', range: 5.6, windup: 0.2, backswing: 0.2, interval: 1.6, projectileSpeed: 40 },
   },
   core: {
     name: 'Core', category: 'structure',

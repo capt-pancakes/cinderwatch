@@ -108,7 +108,7 @@ Each milestone ends with its acceptance tests passing and the output reported, a
 | S4 | M4 | Buff camps. Patrols. Killer-only credit by last hit. Commander income bump. | Respawn ±1 tick. Patrol path checkpoints. Buff stat and expiry, refreshed not stacked. One income bump per kill. |
 | S5 | M5 | Vanguard. Ranger as Longshot. Bastion and Skirmisher kits. Roles. XP retune. | Every spec value (converted). Cast rejections. XP sources and thresholds. Slow/heal/DOT server-side. A 3v3 with six clients and every spell cast. |
 | S6 | M6 | Lobby, room codes, role claims, bot fill, idle on disconnect, reconnect, joiners. Done. | Slot logic. Disconnect keeps state. Reconnect window. A 6-client match: one drops, a 7th joins, the match finishes. |
-| S7 | M7 | Full-match runs. | 5 consecutive full matches with no exceptions. Length 10–15 min. Sampled snapshots match the server. A manual playtest. |
+| S7 | M7 | Full-match runs. Done, but for the manual playtest. | 5 consecutive full matches with no exceptions. Length 10–15 min. Sampled snapshots match the server. A manual playtest. |
 
 ## 6. Status
 
@@ -387,7 +387,57 @@ Commanders no longer just buy the same waves. Each kind has its own kit of **ord
   - Reconnect within the window, and a bot taking over past it.
   - **A six-person match:** one drops, a bot takes the seat, a seventh enters and takes it, and the match finishes, with every connected client hearing of the victory.
   - Over a real socket: create, enter, start, reload, the same seat.
-- **Browser** (`npm run e2e:lobby`, 11 checks, all pass): two real pages make and enter a room, take slots and heroes, start, and play. One reloads mid-match and is back in its own seat, in control.
+- **Browser** (`npm run e2e:lobby`, 11 checks, all pass): two real pages make and enter a room, take slots and heroes, start, and play. One reloads mid-match and is ### S7: done, but for the manual playtest
+**How it was tuned:**
+- Every change was measured over the same 80 full 3v3 matches with normal bots, random lineups and seeds 101–180: `npm run matches -- --seeds 101-180`, one JSON line per match.
+- Six rounds of tuning ran: 480 full matches, without a single error.
+- From the first round to the last:
+
+| | Before | After |
+|---|---|---|
+| Median length | 15.1 min | 14.5 min |
+| Matches in 10–15 min | 21 of 80 | 41 of 80 |
+| Over 20 min / unfinished at 30 | 21 / 4 | 12 / 1 |
+| Under 10 min | 19 | 6 |
+| Fighter level at 10 min / at the end | 5.3 / 7.1 | 7.2 / 9.2 |
+| Hero win rates (bots) | 26%–74% | 33%–65% |
+
+**What changed, and why:**
+- **Stalemates at the core.**
+  - **The problem:** long matches stalled with one side's towers all gone and its core alive for 10+ minutes. The two sides' waves met and cancelled out mid-lane, and defenders respawn right behind the core.
+  - **Cleared lanes:** once a side destroys every enemy tower in a lane, its timed waves down that lane get +100% health and damage and a cannon each time (`RULES.clearedLane`).
+  - **Exposed core:** each tower a side loses takes 1.5 off its core's armor (`RULES.structures`).
+  - **Late waves:** from minute 10, timed waves grow 6% a minute, up to double (`RULES.waveGrowth`).
+- **Early stomps.**
+  - **The problem:** some sides lost all six towers by minute 5.
+  - **Fortification:** towers and cores take 40% less damage until minute 8.
+  - The spec's wave-against-tower simulation (S2) still holds after minute 8, and its tests run there.
+- **Experience.**
+  - **The problem:** Fighters were behind the spec's pace.
+  - **Lane presence:** each creep death also gives 3 experience, shared between the enemy heroes within 7.4. Being in lane counts, not just last hits.
+  - **Commanders:** their share of their creeps' kills drops from 0.5 to 0.4, since they still level as fast as Fighters.
+- **Balance** (bot win rates, so partly how bots play each hero):
+  - **Call the Guard:** the guards no longer get the waves' ×2.9 against structures (they were sieging like a wave). The spell now calls 1/1/2/2 guards for 20/20/25/25 s.
+  - **Stormcaller:** attack damage 46 → 40, mana regen 1.6 → 1.4, health 540 → 510.
+  - **Gravecaller:** attack damage 46 → 42.
+  - **Vanguard:** damage 42 → 58, armor 3 → 4, health 620 → 640, health regen 1.6 → 2.4.
+  - **Warden:** health 620 → 650.
+  - **Ranger:** health 500 → 520.
+  - **Puppeteer:** health 500 → 540, Dominate 90 → 60 gold with cooldowns 20/16/12 s, and its bot hunts under its towers out to 9.
+  - **Boneherd:** Raise Dead 10 → 12 corpses.
+  - **Towers against heroes:** 190 → 200 a shot, so that a lone melee Fighter (the Vanguard and the Warden) still falls in 4 shots and a ranged one in 3, as the spec has it. A test pins this.
+
+**Acceptance tests:**
+- **Full matches with no errors:** 480 matches, none, far past the 5 in a row the spec asks.
+- **Length 10–15 min:** median 14.5. Half land in 10–15, and three in four in 10–20. The rest is the long and short tails above, much smaller than before.
+- **Sampled snapshots match the server** (`server/snapshots.test.ts`): a 3v3 runs for three minutes with a client on each side, every message through JSON and the wire format. At every 10 s, each client's decoded snapshot equals a fresh snapshot of that side's view from the server's state. Every tick arrives, in order.
+- **A manual playtest:** yours.
+
+**Still open:**
+- Hero balance is measured with bots. The Stormcaller (65%) and Skirmisher (64%) are still strong, and the Puppeteer (33%) and Vanguard (38%) weak, at least in bot hands. Human play will say how much of that is the heroes and how much the bots.
+- **Tests added:** `sim/s7.test.ts` covers late waves, guards, fortification and the exposed core. The experience tests cover the nearby share.
+
+back in its own seat, in control.
 
 ### Spawn skins and flair (looks only)
 Each side's foot soldiers are dressed by its Commander (`shared/data/flair.ts`). Nothing changes their stats.

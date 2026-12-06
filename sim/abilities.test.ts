@@ -41,12 +41,12 @@ describe('levels and experience', () => {
     expect([5, 6, 9, 12].map((l) => abilityLevelCap(l, true))).toEqual([0, 1, 2, 3]);
   });
 
-  it('a hero gains experience for its last hits (spec: 12 a mob), and grows with its level', () => {
+  it('a hero gains experience for its last hits (spec: 12 a mob, and our share for being near), and grows with its level', () => {
     const sim = arena('warden', foe(-24, 0));
     const hp1 = maxHp(unit(sim, 1)!);
     S(sim).units[1]!.hp = 1;
     run(sim, 60, [{ t: 'attack', unit: 1, target: 2 }]);
-    expect(player(sim).xp).toBe(RULES.xp.mobLastHit);
+    expect(player(sim).xp).toBe(RULES.xp.mobLastHit + RULES.xp.mobNearby);
 
     // Enough for level 3 in one go: two more points, and the health that comes with the levels.
     const f = arena('warden', foe(-24, 0));

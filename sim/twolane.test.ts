@@ -39,6 +39,16 @@ function arena(units: Parameters<typeof createSim>[0]['units'], structures?: Str
   const sim = createSim({ seed: 1, map: field(structures), players: [{ id: 0, team: 0 }], units });
   return sim;
 }
+/**
+ * The same, past the first minutes, when towers are no longer fortified
+ * (RULES.structures: ours, not the spec's). Spec 11.1's wave-against-tower
+ * numbers are for towers as they stand from then on.
+ */
+function lateArena(units: Parameters<typeof createSim>[0]['units']): Sim {
+  const sim = arena(units);
+  (sim.state as State).tick = RULES.structures.fortifiedUntil * 60 * TICK_RATE;
+  return sim;
+}
 /** Team 1 mobs walking toward team 0's side, `n` of them. */
 const enemyColumn = (n: number, x0: number): NonNullable<Parameters<typeof createSim>[0]['units']> =>
   Array.from({ length: n }, (_, k) => ({ kind: 'footman', team: 1 as const, x: x0 + k * 0.9, z: 0, orders: [{ t: 'attackMove' as const, x: -30, z: 0 }] }));
@@ -53,6 +63,7 @@ describe('S2 unit: tower damage', () => {
     expect(hits('warden')).toBeGreaterThan(3.8); // spec: 4.0
     expect(hits('warden')).toBeLessThanOrEqual(4);
     expect(Math.ceil(hits('warden'))).toBe(4);
+    expect(Math.ceil(hits('vanguard'))).toBe(4); // the spec's melee Fighter
     expect(hits('ranger')).toBeGreaterThan(2.5); // spec: about 2.7
     expect(Math.ceil(hits('ranger'))).toBe(3);
     expect(hits('footman')).toBeCloseTo(1.33, 1); // spec: 1.33, so 2
@@ -195,7 +206,7 @@ describe('S2 integration: waves and towers', () => {
   });
 
   it("a five-mob wave against a fresh outer tower dies there, leaving it at about 58% (spec 11.1's simulation)", () => {
-    const sim = arena(column(5));
+    const sim = lateArena(column(5));
     const t = S(sim).units.find((u) => u.kind === 'tower')!;
     run(sim, 30);
     expect(S(sim).units.filter((u) => u.kind === 'footman')).toHaveLength(0);
@@ -205,11 +216,11 @@ describe('S2 integration: waves and towers', () => {
   });
 
   it('an under-strength wave (two mobs) barely scratches it; waves every 25 s take it down in about three', () => {
-    const weak = arena(column(2));
+    const weak = lateArena(column(2));
     run(weak, 20);
     expect(S(weak).units.find((u) => u.kind === 'tower')!.hp / tower.hpByTier![0]!).toBeGreaterThan(0.85);
 
-    const sim = arena(column(5));
+    const sim = lateArena(column(5));
     const t = S(sim).units.find((u) => u.kind === 'tower')!;
     let waves = 1, fell = -1;
     for (let i = 1; i <= 8 * 25 * TICK_RATE && fell < 0; i++) {

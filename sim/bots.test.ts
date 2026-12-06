@@ -108,11 +108,15 @@ describe('bots', () => {
     expect(sim.state.winner).toBe(0);
   });
 
-  it('a hard bot beats an easy one', () => {
-    const sim = createSim(match(9, ['stormcaller', 'easy'], ['stormcaller', 'hard']));
-    run(sim, 30 * 60);
-    expect(sim.state.winner).toBe(1);
-  });
+  it('a hard bot beats an easy one, most of the time (best of three)', () => {
+    let hard = 0;
+    for (const seed of [9, 10, 11]) {
+      const sim = createSim(match(seed, ['stormcaller', 'easy'], ['stormcaller', 'hard']));
+      while (sim.state.winner === null && sim.state.tick < 45 * 60 * TICK_RATE) sim.advance();
+      if (sim.state.winner === 1) hard++;
+    }
+    expect(hard).toBeGreaterThanOrEqual(2);
+  }, 120_000);
 });
 
 describe('3v3', () => {

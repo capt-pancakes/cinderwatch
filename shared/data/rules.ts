@@ -6,6 +6,27 @@ export const RULES = {
   waveInterval: 25,
   /** Each wave, in spawn order: five mobs (spec 11.4). Timed waves come for every side, Commander or not; a Commander's waves come on top. */
   wave: ['footman', 'footman', 'footman', 'footman', 'footman'],
+  /**
+   * Timed waves grow stronger late in a match, so a stalemate breaks: from
+   * minute `from`, each wave's creeps have `perMinute` more health and damage
+   * a minute, up to `max` more.
+   */
+  waveGrowth: { from: 10, perMinute: 0.06, max: 1 },
+  /**
+   * Structures early and late. Until minute `fortifiedUntil` towers and cores
+   * take `fortified` less damage (no stomp in the first minutes). Each tower a
+   * side loses takes `coreArmorPerTower` off its core's armor: a core with no
+   * towers left falls in reasonable time, rather than holding out behind its
+   * respawning defenders for good.
+   */
+  structures: { fortifiedUntil: 8, fortified: 0.4, coreArmorPerTower: 1.5 },
+  /**
+   * A cleared lane: once a side has destroyed every enemy tower in a lane,
+   * its timed waves down that lane are emboldened: `power` more health and
+   * damage, and a cannon in every wave. A lead becomes a finish instead of a
+   * stalemate in the middle of the lanes.
+   */
+  clearedLane: { power: 1 },
   /** Every `cannonEvery`th timed wave brings a cannon at its tail. */
   cannonEvery: 3,
   /**
@@ -64,13 +85,15 @@ export const RULES = {
   xpTable: [0, 120, 280, 480, 720, 1000, 1320, 1680, 2080, 2520, 3000, 3520],
   /**
    * Where experience comes from (spec 11.6). A mob: `mobLastHit` to the hero
-   * that lands the killing blow (a summon's, its owner's hero). An enemy
+   * that lands the killing blow (a summon's, its owner's hero), and
+   * `mobNearby` split between the enemy heroes within `xpRange` (ours: being
+   * in lane counts, not just last hits). An enemy
    * hero: `fighterKill` or `commanderKill`, split between the killing side's
    * heroes within `xpRange` (the spec's 12, x0.62). A camp or patrol cleared:
    * `camp` to the hero that landed the last blow. The boss: `boss`, split
    * like a hero kill. Nothing else gives any.
    */
-  xp: { mobLastHit: 12, fighterKill: 60, commanderKill: 90, camp: 25, boss: 150 },
+  xp: { mobLastHit: 12, mobNearby: 3, fighterKill: 60, commanderKill: 90, camp: 25, boss: 150 },
   xpRange: 7.4,
   /** Ultimates can be learned at these hero levels, one level each. */
   ultLevels: [6, 9, 12],
@@ -98,7 +121,7 @@ export const RULES = {
     perTower: 2,
     killGold: { mob: 4, fighter: 25, commander: 40, camp: 30, patrol: 45 },
     /** Kills by its side's lane mobs teach the Commander this share of their experience. */
-    mobXpShare: 0.5,
+    mobXpShare: 0.4,
     laneCooldown: 9,
     baseRadius: 5,
     /** Bastion's Fortified Waves: armor on every unit it spawns (about a tenth less damage taken). */

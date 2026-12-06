@@ -82,7 +82,8 @@ describe('Bastion', () => {
     expect(attackInterval(mine)).toBeCloseTo(interval / 1.5);
     const ctx = ctxOf(sim), hp = mine.hp;
     dealDamage(ctx, hero(sim, 3), mine, 100, 'pure');
-    expect(hp - mine.hp).toBeCloseTo(60);
+    // 40% off, on top of the early fortification (RULES.structures).
+    expect(hp - mine.hp).toBeCloseTo(100 * 0.6 * (1 - RULES.structures.fortified));
     expect(rejected(order(sim, 'overcharge', { target: mine.id })).some((r) => r.startsWith('Overcharge is ready in'))).toBe(true);
     run(sim, 8);
     expect(buff(mine, 'overcharge')).toBe(false);
@@ -175,19 +176,19 @@ describe('Boneherd', () => {
     expect(hero3.xp).toBe(xp);
   });
 
-  it('Raise Dead: four skeletons for 10 corpses; Corpse Ogre for 35, one at a time, and it breaks towers', () => {
+  it('Raise Dead: four skeletons for 12 corpses; Corpse Ogre for 35, one at a time, and it breaks towers', () => {
     const sim = match('boneherd');
     const c = P(sim).command!;
-    c.corpses = 9;
+    c.corpses = ORDERS.raiseDead.cost - 1;
     expect(rejected(order(sim, 'raiseDead', { lane: 0 }))).toContain('not enough corpses');
     c.corpses = 60;
     order(sim, 'raiseDead', { lane: 0 });
     expect(sent(sim, 'raiseDead').map((u) => u.kind)).toEqual(['skeleton', 'skeleton', 'skeleton', 'skeleton']);
-    expect(c.corpses).toBe(50);
+    expect(c.corpses).toBe(60 - ORDERS.raiseDead.cost);
     expect(P(sim).gold).toBe(10_000);
     order(sim, 'corpseOgre', { lane: 1 });
     expect(sent(sim, 'corpseOgre')).toHaveLength(1);
-    expect(c.corpses).toBe(15);
+    expect(c.corpses).toBe(60 - ORDERS.raiseDead.cost - ORDERS.corpseOgre.cost);
     const ogre = sent(sim, 'corpseOgre')[0]!, tower = S(sim).units.find((u) => u.kind === 'tower' && u.team === 1)!;
     expect(attackDamage(ogre, tower)).toBeCloseTo(unitDef('corpseOgre').attack!.damage * 1.6);
     // A second while the first lives: refused (cooldown first, then the cap).

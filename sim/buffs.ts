@@ -20,6 +20,7 @@
 //   overcharge / rallied / drums  Commander orders: a tower firing faster and tougher, a hero's banner, a lane's war drums
 //   dominated  fighting for the Puppeteer's side; `value` is the team it goes back to
 //   idle     a disconnected player's hero: takes much less damage (RULES.session)
+//   exposed  a core missing towers: `value` less armor (RULES.structures)
 //   might / fleet / ironhide  camp buffs: `value` more attack damage (a fraction) / move speed (a fraction) / armor
 //   burn     takes `value` magic damage per second
 //   rot      takes Grave Rot damage: `value` stacks at its ability `level` (see passives.ts)
@@ -214,6 +215,8 @@ export const BUFFS = {
   focus: {},
   /** Light on Foot: a Skirmisher's light step. */
   lightfoot: { stats: { haste: (b) => b.value } },
+  /** A core whose towers have fallen: `value` less armor (RULES.structures). */
+  exposed: { replace: true, stats: { armor: (b) => -b.value } },
   /** A disconnected player's hero (RULES.session): it takes much less damage until its player is back. */
   idle: {
     onDamage(_ctx, _dst, _b, hit) {

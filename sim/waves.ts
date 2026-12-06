@@ -23,22 +23,42 @@ export const isCannonWave = (tick: number): boolean => (tick - FIRST) / EVERY % 
 
 /**
  * Timed waves: every `waveInterval`, five mobs down every lane for both sides,
- * every third with a cannon at its tail. They come whether or not a side has
- * a Commander; a Commander's own waves (commander.ts) come on top.
+ * every third with a cannon at its tail; stronger late in the match, and
+ * stronger still down a lane the side has cleared. They come whether or not a
+ * side has a Commander; a Commander's own waves (commander.ts) come on top.
  */
 export function spawnWaves(ctx: Ctx): void {
   const { state } = ctx;
   if (!isWaveTick(state.tick)) return;
-  const cannon = isCannonWave(state.tick);
+  const cannon = isCannonWave(state.tick), grown = wavePower(state.tick);
   state.map.lanes.forEach((_, li) => {
-    for (const team of [0, 1] as Team[]) sendColumn(ctx, team, li, cannon ? [...RULES.wave, 'cannon'] : RULES.wave);
+    for (const team of [0, 1] as Team[]) {
+      // Down a lane whose enemy towers are all gone, the waves are emboldened (RULES.clearedLane).
+      const cleared = laneCleared(state, team, li);
+      const power = grown + (cleared ? RULES.clearedLane.power : 0);
+      sendColumn(ctx, team, li, cannon || cleared ? [...RULES.wave, 'cannon'] : RULES.wave, power > 1 ? { power } : {});
+    }
   });
+}
+
+/** Whether `team` has destroyed every enemy tower in lane `li` (on a map whose lanes have towers). */
+export function laneCleared(state: Ctx['state'], team: Team, li: number): boolean {
+  const theirs = state.map.structures.some((st) => st.kind === 'tower' && st.team !== team && st.lane === li);
+  return theirs && !state.units.some((u) => !u.dead && u.kind === 'tower' && u.team !== team && u.lane === li);
+}
+
+/** How much stronger the timed waves' creeps are at `tick` (RULES.waveGrowth): 1 until its minute, then up a little each minute. */
+export function wavePower(tick: number): number {
+  const g = RULES.waveGrowth, minutes = tick / TICK_RATE / 60;
+  return 1 + Math.min(g.max, Math.max(0, minutes - g.from) * g.perMinute);
 }
 
 /** Extra for each creep of a column: Reinforced waves, Fortified armor, which Commander order called them. */
 export interface ColumnExtra {
   hpMul?: number;
   dmgMul?: number;
+  /** Health and damage, for the timed waves late in a match (wavePower). */
+  power?: number;
   armor?: number;
   by?: PlayerId;
   from?: string;
@@ -76,6 +96,7 @@ export function sendColumn(ctx: Ctx, team: Team, li: number, kinds: readonly str
       z: s.z + (bz / bl) * k * 0.9,
       facing: Math.atan2(-bx, -bz),
       orders: [{ t: 'lane', lane: li, dir, i: Math.max(0, Math.min(n - 1, i0 + dir)), off }],
+      ...(extra.power ? { power: extra.power } : {}),
       ...(extra.hpMul ? { hpMul: extra.hpMul } : {}),
       ...(extra.dmgMul ? { dmgMul: extra.dmgMul } : {}),
       ...(extra.by !== undefined ? { by: extra.by } : {}),
