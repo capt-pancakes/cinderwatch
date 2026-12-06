@@ -66,18 +66,6 @@ function initBestiary() {
     let p = [.24, 0]; for (const [y, z] of [[.4, .03], [.52, .1], [.62, .2], [.66, .32]]) { const dy = y - p[0], dz = z - p[1], l = Math.hypot(dy, dz); S.box(.02, l + .02, .075, 0, (y + p[0]) / 2, (z + p[1]) / 2, g, { l: L_METAL, rough: .35, r: [Math.atan2(dz, dy), 0, 0] }); p = [y, z]; }
     S.box(.02, .14, .07, 0, .18, 0, g, { l: L_METAL, rough: .35 });
   }, 2, N);
-  // Soul Drain's flying skull: bone, with green fire in its eyes.
-  KIT.gskull = new PartBatch(S => {
-    const bone = C(0xb8c4a8), dark = C(0x0c1a10), fire = C(0x50ff80);
-    S.sph(.2, 0, .02, 0, bone, { sc: [1, .95, 1.1], l: L_BONE, w: 8, h: 6 });
-    S.box(.2, .1, .14, 0, -.14, .08, mulC(bone, .8), { l: L_BONE });
-    for (const s of [-1, 1]) {
-      S.box(.1, .09, .06, s * .085, .0, .2, dark, { jit: 0 });
-      S.box(.06, .055, .04, s * .085, .0, .225, fire, { emis: 1, jit: 0 });
-    }
-    S.box(.04, .05, .04, 0, -.08, .215, dark, { jit: 0 });
-    for (let k = -1; k <= 1; k++) S.box(.03, .035, .03, k * .05, -.17, .16, C(0xe8ecd8), { jit: 0 });
-  }, 24, { rad: .2, shadow: false });
   I.iceclub = new PartBatch(S => {
     S.seg([0, -.12, 0], [0, .5, 0], .045, .06, COL.wood, { l: L_WOOD, n: 6 });
     for (let a = 0; a < 5; a++) S.add(gOct(), { s: [.09, .25, .09], p: [Math.cos(a * 1.26) * .07, .6 + (a & 1) * .06, Math.sin(a * 1.26) * .07], r: [Math.sin(a * 1.26) * .5, a, -Math.cos(a * 1.26) * .5], c: COL.ice, rough: .15, emis: .05 });
