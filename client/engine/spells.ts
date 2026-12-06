@@ -6,6 +6,8 @@
 import { ABILITIES } from '../../shared/data/abilities';
 import { RULES } from '../../shared/data/rules';
 import type { SimEvent } from '../../shared/protocol';
+import type { Rgb } from './fx';
+import { dottedRing } from './overlays';
 import type { DrawUnit, Stage, UnitView } from './stage';
 
 export type CastEvent = Extract<SimEvent, { t: 'cast' }>;
@@ -35,6 +37,42 @@ function* victims(s: Stage, ids: readonly number[] | undefined): Generator<DrawU
     const t = s.seen.get(id);
     if (t) yield t;
   }
+}
+
+/** A spell left lying on the ground: what it looks like, and anything more it does each frame. */
+interface PatchLook {
+  /** The dotted edge, the width of the spell. */
+  edge: Rgb;
+  /** Specks scattered over the inside, twinkling. */
+  speck: Rgb;
+  /** Seconds it lies there. */
+  life: number;
+  /** More each frame; `fade` goes from 1 to 0 at the end. */
+  extra?(s: Stage, fade: number, dt: number): void;
+}
+
+/**
+ * Frost, rain or poison lying on a circle of radius `r` a while: a dotted edge
+ * the width of the spell, a soft ring, and twinkling specks evenly over the
+ * inside (a sunflower spiral), so the whole area reads, not just its middle.
+ */
+function groundPatch(s: Stage, x: number, z: number, r: number, o: PatchLook): void {
+  const n = Math.round(r * r * 7), specks: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    const d = r * Math.sqrt((i + 0.5) / n), a = i * 2.39996, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+    specks.push([px, s.heightAt(px, pz) + 0.07, pz, s.fx.rr(0, 6)]);
+  }
+  const y = s.heightAt(x, z);
+  s.flights.linger(o.life, (s, k, dt) => {
+    const fx = s.fx, fade = Math.min(1, k * 8, (1 - k) / 0.25), c = o.speck;
+    dottedRing(s, x, z, r, o.edge, 0.9 * fade);
+    fx.groundRing(x, y + 0.06, z, { size: r * 2.5, color: o.edge, alpha: 0.45 * fade });
+    for (const [px, py, pz, ph] of specks) {
+      const tw = 0.55 + 0.45 * Math.sin(s.t * 3 + ph!);
+      fx.glow(px!, py!, pz!, { size: 0.2, color: [c[0] * tw, c[1] * tw, c[2] * tw], alpha: fade });
+    }
+    o.extra?.(s, fade, dt);
+  });
 }
 
 export const SPELLS: Record<string, SpellLook> = {
@@ -236,6 +274,150 @@ export const SPELLS: Record<string, SpellLook> = {
         }
       }
       fx.light(e.x, y + 1.5, e.z, { color: 0xb080ff, intensity: 140, dur: 0.35, range: 10 });
+    },
+  },
+
+  // ---- Vanguard
+  shoulderCharge: {
+    cast(s, e, src) {
+      if (src) s.fx.dust(src.x, s.heightAt(src.x, src.z) + 0.1, src.z, { n: 7, size: 1, speed: 2.2 });
+      s.fx.sound('roar', e.x, e.z, 0.5, 0.3);
+    },
+    // The slam, at the unit it hit: a burst of dust, sparks off the shield, a thud you feel.
+    impact(s, e) {
+      const fx = s.fx, y = s.heightAt(e.x, e.z);
+      fx.dust(e.x, y + 0.1, e.z, { n: 7, size: 0.9, speed: 2.8, alpha: 0.4 });
+      fx.sparks(e.x, y + 0.9, e.z, { n: 14, speed: 4, color: [2.6, 2.2, 1.6], size: 0.06, grav: 7 });
+      fx.flare(e.x, y + 0.9, e.z, { size: 1.1, color: [2, 1.8, 1.4], alpha: 0.9, life: 0.1 });
+      fx.shockwave(e.x, y + 0.07, e.z, { size: 2.6, color: [1.4, 1.2, 0.9], alpha: 0.7, life: 0.45 });
+      fx.light(e.x, y + 1.2, e.z, { color: 0xffe8c0, intensity: 70, dur: 0.15, range: 6 });
+      fx.shake(0.3, 1);
+      fx.sound('bossStep', e.x, e.z, 0.9, 0.3);
+      fx.sound('clash', e.x, e.z, 0.7, 0.8);
+    },
+  },
+  // Planting its feet: a golden ring slams down and sparks fly off the shield (the dome is the stance buff's).
+  bulwarkStance: {
+    impact(s, e) {
+      const fx = s.fx, y = s.heightAt(e.x, e.z);
+      fx.shockwave(e.x, y + 0.07, e.z, { size: 3.4, color: [2.6, 2.0, 0.7], alpha: 1, life: 0.5 });
+      fx.flare(e.x, y + 1.1, e.z, { size: 2.2, color: [2.6, 2.1, 0.9], alpha: 0.9, life: 0.18 });
+      fx.dust(e.x, y + 0.1, e.z, { n: 6, size: 0.9, speed: 2 });
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2;
+        fx.mote(e.x + Math.cos(a) * 0.9, y + 0.2, e.z + Math.sin(a) * 0.9, { vel: [0, fx.rr(1.5, 3), 0], life: fx.rr(0.35, 0.6), size: 0.06, color: [2.8, 2.2, 0.8], drag: 2 });
+      }
+      fx.light(e.x, y + 1.4, e.z, { color: 0xffd070, intensity: 120, dur: 0.3, range: 8 });
+      fx.shake(0.12, 1);
+      fx.sound('hammer', e.x, e.z, 0.9, 0.2);
+    },
+  },
+
+  // ---- Bastion
+  // Frost spreads over the ground: a pale ring the width of the spell, rime glittering inside it a while.
+  chillingGround: {
+    cast(s, e) {
+      s.fx.sound('zap', e.x, e.z, 0.4, 0.95);
+    },
+    impact(s, e) {
+      const fx = s.fx, y = s.heightAt(e.x, e.z), r = ABILITIES.chillingGround.radius;
+      fx.shockwave(e.x, y + 0.08, e.z, { size: r * 2.3, color: [0.8, 1.6, 3], alpha: 0.9, life: 0.7, grow: 0.15 });
+      fx.flare(e.x, y + 0.5, e.z, { size: 3, color: [1.2, 2, 3], alpha: 0.7, life: 0.2 });
+      for (let i = 0; i < 36; i++) {
+        const a = fx.rr(0, Math.PI * 2), d = Math.sqrt(fx.rnd()) * r;
+        fx.mote(e.x + Math.cos(a) * d, y + fx.rr(0.1, 0.5), e.z + Math.sin(a) * d, { vel: [Math.cos(a) * 0.8, fx.rr(0.8, 2.2), Math.sin(a) * 0.8], life: fx.rr(0.5, 1), size: 0.06, color: [1.2, 1.9, 3], drag: 2 });
+      }
+      fx.light(e.x, y + 1.2, e.z, { color: 0x90d0ff, intensity: 130, dur: 0.35, range: 10 });
+      groundPatch(s, e.x, e.z, r, {
+        edge: [0.8, 1.6, 3], speck: [1.2, 1.9, 3.2], life: ABILITIES.chillingGround.values.duration[0]!,
+        // Rime glittering up off the frozen ground.
+        extra(s, fade, dt) {
+          const f = s.fx;
+          if (f.rnd() < dt * 40 * fade) {
+            const a = f.rr(0, Math.PI * 2), d = Math.sqrt(f.rnd()) * r, px = e.x + Math.cos(a) * d, pz = e.z + Math.sin(a) * d;
+            f.mote(px, s.heightAt(px, pz) + f.rr(0.05, 0.3), pz, { vel: [0, f.rr(0.2, 0.7), 0], life: f.rr(0.5, 0.9), size: 0.06, color: [1.4, 2.0, 3], drag: 1 });
+          }
+        },
+      });
+      fx.sound('charge', e.x, e.z, 0.6, 0.9);
+    },
+  },
+  // Mending Rain: green-gold drops falling over the circle, a soft ring under them.
+  mendingRain: {
+    cast(s, e) {
+      s.fx.sound('horn', e.x, e.z, 0.35, 0.9);
+    },
+    impact(s, e) {
+      const fx = s.fx, y = s.heightAt(e.x, e.z), r = ABILITIES.mendingRain.radius;
+      fx.shockwave(e.x, y + 0.08, e.z, { size: r * 2.2, color: [1.2, 2.4, 0.8], alpha: 0.7, life: 0.8 });
+      fx.light(e.x, y + 2, e.z, { color: 0xc0ff90, intensity: 110, dur: 0.5, range: 10 });
+      groundPatch(s, e.x, e.z, r, {
+        edge: [1.0, 2.2, 0.7], speck: [0.8, 2.2, 0.8], life: 2.4,
+        extra(s, fade, dt) {
+          const f = s.fx;
+          f.haze(e.x, y + 2.7, e.z, { size: [r * 2.4, r * 0.7], color: [0.35, 0.6, 0.3], alpha: 0.35 * fade });
+          // The drops: quick falling streaks of green and gold from a low cloud.
+          for (let n = dt * 140 * fade; n > 0; n--) {
+            if (n < 1 && f.rnd() > n) break;
+            const a = f.rr(0, Math.PI * 2), d = Math.sqrt(f.rnd()) * r, px = e.x + Math.cos(a) * d, pz = e.z + Math.sin(a) * d;
+            const gold = f.rnd() < 0.3, top = y + f.rr(2.2, 2.9);
+            f.mote(px, top, pz, { vel: [0, -6, 0], life: 0.38, size: 0.09, color: gold ? [3, 2.4, 0.9] : [1, 2.9, 1] });
+            f.streak([px, top - 0.6, pz], [px, top + 0.4, pz], { width: 0.07, color: gold ? [2.4, 2, 0.7] : [0.8, 2.4, 0.8], alpha: 0.8 });
+          }
+        },
+      });
+    },
+  },
+
+  // ---- Skirmisher
+  // A crackling green-white lash from the caster's hand to the target.
+  staticLash: {
+    cast(s, e) {
+      s.fx.sound('zap', e.x, e.z, 0.8, 0.8);
+    },
+    impact(s, e) {
+      const fx = s.fx, src = s.seen.get(e.src), t = e.ids?.[0] !== undefined ? s.seen.get(e.ids[0]) : undefined;
+      const to = chest(s, t ?? e, 1.0);
+      if (src) {
+        const from = chest(s, src, 1.3);
+        fx.bolt(from, to, { life: 0.3, color: [0.9, 2.4, 0.6], width: 0.09 });
+        fx.bolt(from, to, { life: 0.22, color: [1.8, 2.6, 1.6], width: 0.04 });
+        fx.bolt(from, to, { life: 0.16, color: [0.7, 2.0, 1.4], width: 0.05 });
+        fx.sparks(from[0], from[1], from[2], { n: 5, speed: 2, color: [1.2, 2.6, 0.9], size: 0.04 });
+      }
+      fx.sparks(to[0], to[1], to[2], { n: 16, speed: 3.6, color: [1.2, 2.6, 0.9], size: 0.05 });
+      fx.flare(to[0], to[1], to[2], { size: 1.4, color: [1.4, 2.6, 1], alpha: 1, life: 0.12 });
+      fx.light(to[0], to[1] + 0.4, to[2], { color: 0xb0ff80, intensity: 110, dur: 0.22, range: 7 });
+      fx.sound('zap', e.x, e.z, 0.7, 0.3);
+    },
+  },
+  // Blighted Ground: a sickly green-violet ring, poison bubbling up inside it a while.
+  blightedGround: {
+    cast(s, e) {
+      s.fx.sound('squelch', e.x, e.z, 0.5, 0.2);
+    },
+    impact(s, e) {
+      const fx = s.fx, y = s.heightAt(e.x, e.z), r = ABILITIES.blightedGround.radius;
+      fx.shockwave(e.x, y + 0.08, e.z, { size: r * 2.3, color: [0.8, 2.2, 0.4], alpha: 0.9, life: 0.7 });
+      fx.shockwave(e.x, y + 0.09, e.z, { size: r * 1.4, color: [1.4, 0.5, 1.8], alpha: 0.7, life: 0.6 });
+      for (let i = 0; i < 26; i++) {
+        const a = fx.rr(0, Math.PI * 2), d = Math.sqrt(fx.rnd()) * r;
+        fx.smoke(e.x + Math.cos(a) * d, y + 0.2, e.z + Math.sin(a) * d, { vel: [0, fx.rr(0.3, 0.8), 0], life: fx.rr(0.8, 1.4), size: 0.4, grow: 0.8, color: [0.25, 0.4, 0.15], alpha: 0.35, drag: 1 });
+      }
+      fx.light(e.x, y + 1, e.z, { color: 0x90ff60, intensity: 100, dur: 0.4, range: 9 });
+      groundPatch(s, e.x, e.z, r, {
+        edge: [0.7, 2.0, 0.3], speck: [1.3, 0.5, 1.8], life: ABILITIES.blightedGround.values.duration[0]!,
+        // Bubbles welling up out of the poisoned ground.
+        extra(s, fade, dt) {
+          const f = s.fx;
+          if (f.rnd() < dt * 36 * fade) {
+            const a = f.rr(0, Math.PI * 2), d = Math.sqrt(f.rnd()) * r, px = e.x + Math.cos(a) * d, pz = e.z + Math.sin(a) * d;
+            const violet = f.rnd() < 0.3;
+            f.mote(px, s.heightAt(px, pz) + 0.05, pz, { vel: [0, f.rr(0.4, 1.1), 0], life: f.rr(0.5, 0.9), size: f.rr(0.07, 0.12), color: violet ? [1.5, 0.6, 2] : [0.7, 2.2, 0.4], drag: 1.5, wob: 1 });
+          }
+        },
+      });
+      fx.sound('squelch', e.x, e.z, 0.8, 0.7);
     },
   },
 

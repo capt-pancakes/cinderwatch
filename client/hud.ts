@@ -179,7 +179,7 @@ export class Hud {
       });
       this.slots.push({ root, name, cost, pips, shade, count, plus });
     });
-    // The Commander's panel, in place of the ability bar: the war chest, auto-spawn, manual waves, the beacon.
+    // The Commander's panel, beside its spells: the war chest, auto-spawn, manual waves, the beacon.
     this.command = el('div', 'hud-command', bar);
     const head1 = el('div', 'cmd-row', this.command);
     const chest = el('span', 'cmd-chest', head1);
@@ -343,17 +343,21 @@ export class Hud {
       this.rebuy.textContent = wait > 0 ? `Buyback ready in ${wait} s` : `Buy back now · ${cost} gold`;
     }
 
-    const commanding = !!p.command;
-    this.abilityRow.style.display = commanding ? 'none' : '';
-    this.command.style.display = commanding ? '' : 'none';
+    // Commanders have spells too: their panel sits beside the ability bar.
+    this.command.style.display = p.command ? '' : 'none';
+    this.root.classList.toggle('commanding', !!p.command);
     if (p.command) this.updateCommand(p, tick);
 
+    // Heroes with fewer than four abilities (the Vanguard, Commanders) leave the rest of the bar out.
+    this.slots.forEach((s, i) => (s.root.parentElement!.style.display = i < p.abilities.length ? '' : 'none'));
+    this.abilityRow.style.display = p.abilities.length ? '' : 'none';
     p.abilities.forEach((a, i) => {
       const s = this.slots[i]!, ad = abilityDef(a.key), max = maxAbilityLevel(ad);
       s.name.textContent = ad.name;
       const cost = a.level ? atLevel(ad.mana, a.level) : atLevel(ad.mana, 1);
-      s.cost.textContent = ad.targeting === 'passive' ? 'passive' : String(cost);
-      s.pips.textContent = '●'.repeat(a.level) + '○'.repeat(max - a.level);
+      s.cost.textContent = ad.innate ? 'innate' : ad.targeting === 'passive' ? 'passive' : String(cost);
+      // Innate passives have one level, on from the start: no pips to fill.
+      s.pips.textContent = ad.innate ? '' : '●'.repeat(a.level) + '○'.repeat(max - a.level);
       const cdMax = a.level ? atLevel(ad.cooldown, a.level) : 0;
       const frac = a.cd > 0 && cdMax > 0 ? a.cd / cdMax : 0;
       s.shade.style.background = frac > 0 ? `conic-gradient(rgba(4,5,9,.78) ${frac * 360}deg, transparent 0)` : '';
@@ -364,7 +368,7 @@ export class Hud {
       s.root.classList.toggle('aiming', this.aiming === i);
       s.root.classList.toggle('passive', ad.targeting === 'passive');
       s.root.classList.toggle('cooling', a.cd > 0);
-      const can = p.points > 0 && a.level < max && a.level < abilityLevelCap(p.level, !!ad.ult);
+      const can = !ad.innate && p.points > 0 && a.level < max && a.level < abilityLevelCap(p.level, !!ad.ult);
       s.plus.style.visibility = can ? 'visible' : 'hidden';
       s.plus.classList.toggle('pulse', this.learning);
     });
@@ -416,7 +420,7 @@ export class Hud {
       const a = p.abilities[this.tipSlot]!, ad = abilityDef(a.key), lvl = Math.max(1, a.level);
       const r = this.slots[this.tipSlot]!.root.getBoundingClientRect();
       const lines = [
-        `<b>${ad.name}</b> <span class="dim">${KEYS[this.tipSlot]}${ad.ult ? ' · ultimate' : ''}${a.level ? ` · level ${a.level}` : ' · not learned'}</span>`,
+        `<b>${ad.name}</b> <span class="dim">${KEYS[this.tipSlot]}${ad.ult ? ' · ultimate' : ''}${ad.innate ? ' · innate passive' : a.level ? ` · level ${a.level}` : ' · not learned'}</span>`,
         abilityText(a.key, lvl),
       ];
       if (ad.targeting !== 'passive') lines.push(`<span class="dim">Mana ${atLevel(ad.mana, lvl)} · cooldown ${atLevel(ad.cooldown, lvl)} s${ad.range ? ` · range ${ad.range}` : ''}</span>`);

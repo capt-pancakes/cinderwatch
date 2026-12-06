@@ -7,6 +7,7 @@ import type { LegacyEngine } from 'virtual:legacy-engine';
 import { unitDef } from '../../shared/data/units';
 import type { UnitState, UnitTeam } from '../../shared/protocol';
 import type { Rgb } from './fx';
+import { addGear } from './gear';
 import type { DrawUnit, Rig, Stage, UnitView } from './stage';
 
 /** Eye placement on a rig: sideways offset, height and depth, and size. */
@@ -35,6 +36,8 @@ export interface UnitLook {
   top?: number;
   /** Colour of the light a hero carries. */
   light?: number;
+  /** Extra items (gear.ts) worn on the torso or the head of a human rig. */
+  worn?: { torso?: readonly string[]; head?: readonly string[] };
 }
 
 type Death = 'bones' | 'fur' | 'bug' | 'rock';
@@ -63,6 +66,26 @@ export const UNIT_LOOKS: Record<string, UnitLook> = {
     gear: (I) => ({ scale: 1.14, weapon: I.staff, wScale: 1.05, staff: true, hood: true, robe: true }),
     tint: [0.85, 0.7, 1.15],
     light: 0x80ffa0,
+  },
+  // A walking wall: bigger than the Warden, in dark steel, with a warhammer and a tower shield.
+  vanguard: {
+    gear: (I) => ({ scale: 1.34, weapon: I.warhammer, wScale: 1.15, shield: I.towerShield, helm: true, plate: true }),
+    tint: [0.72, 0.78, 0.92],
+    light: 0xb8c8ff,
+  },
+  // Commanders. The Bastion: plate under a robe, a frost staff, a circlet and a banner on its back.
+  bastion: {
+    gear: (I) => ({ scale: 1.2, weapon: I.frostStaff, wScale: 1.1, staff: true, robe: true, plate: true }),
+    tint: [1.0, 1.1, 1.4],
+    light: 0x70c8ff,
+    worn: { torso: ['bannerBack'], head: ['circlet'] },
+  },
+  // The Skirmisher: small and quick, a green hood, a poisoned fang and a belt of vials.
+  skirmisher: {
+    gear: (I) => ({ scale: 1.06, weapon: I.fang, wScale: 1.1 }),
+    tint: [1.08, 1.02, 0.7],
+    light: 0x9cff50,
+    worn: { torso: ['vials'], head: ['hoodGreen'] },
   },
   // Lane creeps.
   footman: FOOTMAN,
@@ -116,6 +139,7 @@ export function baseTint(s: Stage, v: { kind: string; team: UnitTeam }): readonl
 /** A fresh rig for a unit seen for the first time. */
 export function makeView(s: Stage, u: UnitState): UnitView {
   const E = s.E, look = lookOf(u.kind), hero = unitDef(u.kind).category === 'hero';
+  addGear(E);
   const e: Rig = { x: u.x, y: 0, z: u.z, yaw: u.facing, ph: E.rnd() * 6, mv: 0, atk: -1, flash: 0, flinch: 0, scale: 0.9, tint: null, weapon: null, wScale: 1, shield: null };
   Object.assign(e, look.gear(E.KIT.item, u.team));
   e.tint = baseTint(s, u);
@@ -126,9 +150,16 @@ export function makeView(s: Stage, u: UnitState): UnitView {
 
 /** Put a unit's rig (posed in `e`) into this frame's instanced meshes. */
 export function rigFor(s: Stage, v: UnitView, e: Rig): THREE.Matrix4 {
-  const E = s.E, body = lookOf(v.kind).body;
-  if (body) return body(E, e);
-  return v.team === 0 ? E.rigHuman(E.KIT.foot, E.SPEC.foot, e) : E.rigHuman(E.KIT.skel, E.SPEC.skel, e);
+  const E = s.E, look = lookOf(v.kind);
+  if (look.body) return look.body(E, e);
+  const M: THREE.Matrix4 = v.team === 0 ? E.rigHuman(E.KIT.foot, E.SPEC.foot, e) : E.rigHuman(E.KIT.skel, E.SPEC.skel, e);
+  if (look.worn) {
+    // rigHuman leaves the torso's matrix in _M[2] and returns the head's.
+    const I = E.KIT.item, torso = E._M[2];
+    for (const k of look.worn.torso ?? []) I[k].put(torso, e.flash, null);
+    for (const k of look.worn.head ?? []) I[k].put(M, e.flash, null);
+  }
+  return M;
 }
 
 const SKELETON_EYES = { eye: [0.058, 0.185, 0.152, 0.07] as Eye, glow: [3.4, 0.9, 0.2] as Rgb };

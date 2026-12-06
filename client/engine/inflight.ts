@@ -10,11 +10,14 @@ interface Lob { x0: number; y0: number; z0: number; x: number; z: number; t: num
 /** Soul Drain's skull, leaping along its chain: `pts` from the caster's hand to each victim in turn. */
 interface Skull { pts: number[][]; src: number; leg: number; t: number; sm: number }
 interface Fall { x: number; z: number; r: number; t: number; T: number }
+/** An effect left on the ground for a while (frost, rain, poison): drawn each frame with `k` going 0 to 1 over its life. */
+interface Linger { t: number; T: number; draw: (s: Stage, k: number, dt: number) => void }
 
 export class InFlight {
   private readonly lobs: Lob[] = [];
   private readonly skulls: Skull[] = [];
   private readonly falls: Fall[] = [];
+  private readonly lingers: Linger[] = [];
 
   /** A shell lobbed from (x0, y0, z0), landing at (x, z) after `T` seconds. */
   lob(x0: number, y0: number, z0: number, x: number, z: number, T: number): void {
@@ -31,7 +34,18 @@ export class InFlight {
     this.falls.push({ x, z, r, t: 0, T });
   }
 
+  /** Draw something every frame for `T` seconds; `k` goes from 0 to 1 over that time. */
+  linger(T: number, draw: Linger['draw']): void {
+    this.lingers.push({ t: 0, T, draw });
+  }
+
   draw(s: Stage, dt: number): void {
+    for (let i = this.lingers.length - 1; i >= 0; i--) {
+      const l = this.lingers[i]!;
+      l.t += dt;
+      l.draw(s, Math.min(1, l.t / l.T), dt);
+      if (l.t >= l.T) this.lingers.splice(i, 1);
+    }
     this.drawLobs(s, dt);
     this.drawSkulls(s, dt);
     this.drawFalls(s, dt);

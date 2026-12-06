@@ -34,8 +34,10 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 .hud-meter.mp .fill{background:linear-gradient(#5f8fe0,#3558a8)}
 .hud-meter .txt{position:absolute;inset:0;text-align:center;font-size:11px;line-height:14px;text-shadow:0 1px 1px #000}
 .hud-abilities{display:flex;gap:6px}
+/* A Commander's bar (spells and its panel) is wide: centre it in the room right of the minimap. */
+.hud.commanding{padding-left:220px}
 .hud-buffs{margin-top:2px;font:11px ui-monospace,monospace;color:#ffb070}
-.hud-command{display:flex;flex-direction:column;gap:4px;min-width:330px;font:11px ui-monospace,monospace;color:#cbbd9c}
+.hud-command{display:flex;flex-direction:column;gap:4px;min-width:300px;font:11px ui-monospace,monospace;color:#cbbd9c}
 .hud-command .cmd-row{display:flex;gap:6px;align-items:center}
 .hud-command .cmd-chest{color:#ffd27a;font-size:13px;margin-right:auto}
 .hud-command .cmd-btn{padding:4px 7px;border:1px solid #5a4a30;background:#1a1610;color:#e8d8b0;font:11px ui-monospace,monospace;cursor:pointer}
