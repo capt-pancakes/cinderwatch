@@ -294,3 +294,18 @@ describe('S3 playtest: bot Commanders', () => {
     expect(got[0]!.some((e) => e.t === 'wave' && e.player === 0)).toBe(true);
   });
 });
+
+describe('line-ups', () => {
+  it('a side of three is a Commander and two different Fighters, and the two sides field different Commanders', async () => {
+    const { sideOfThree, isCommander } = await import('../shared/data/roster');
+    for (let seed = 0; seed < 8; seed++) {
+      const [a, b] = [sideOfThree(seed, 0), sideOfThree(seed, 1)];
+      for (const side of [a, b]) {
+        expect(isCommander(side[0])).toBe(true);
+        expect(isCommander(side[1]) || isCommander(side[2])).toBe(false);
+        expect(side[1]).not.toBe(side[2]);
+      }
+      expect(a[0]).not.toBe(b[0]);
+    }
+  });
+});

@@ -4,7 +4,7 @@
 
 import type { BotLevel } from '../shared/data/bots';
 import { buildMap, type MapName } from '../shared/map/twolane';
-import { isCommander, sideOfThree } from '../shared/data/roster';
+import { COMMANDERS, isCommander, sideOfThree } from '../shared/data/roster';
 import type { SimConfig } from '../sim';
 
 export interface Match {
@@ -37,6 +37,8 @@ export function demoScenario(m: Match): SimConfig {
     if (m.bot) players.push({ id: 1, team: 1, hero: m.foe, bot: m.bot });
   } else {
     const ours = sideOfThree(m.seed, 0, m.hero), theirs = sideOfThree(m.seed, 1, isCommander(m.foe) ? undefined : m.foe);
+    // Their Commander is the other kind from ours.
+    if (theirs[0] === ours[0]) theirs[0] = COMMANDERS.find((c) => c !== ours[0]) ?? theirs[0];
     // You are player 0, in your hero's slot; bots fill the rest of your side, then theirs.
     const mine = ours.indexOf(m.hero);
     players.push({ id: 0, team: 0, hero: m.hero, level: m.level ?? 1 });

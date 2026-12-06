@@ -15,7 +15,8 @@ export const COMMANDERS: readonly string[] = HEROES.filter(isCommander);
  */
 export function sideOfThree(seed: number, team: number, want?: string): [string, string, string] {
   const k = seed + team * 3;
-  const commander = want && isCommander(want) ? want : COMMANDERS[(k + team) % COMMANDERS.length]!;
+  // The two sides' Commanders differ (with two kinds: one each, swapping with the seed).
+  const commander = want && isCommander(want) ? want : COMMANDERS[(seed + team) % COMMANDERS.length]!;
   const first = want && !isCommander(want) ? want : FIGHTERS[k % FIGHTERS.length]!;
   const second = FIGHTERS.filter((f) => f !== first)[(k + 1) % (FIGHTERS.length - 1)]!;
   return [commander, first, second];
