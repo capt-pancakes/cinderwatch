@@ -1,23 +1,33 @@
 // How the frontend talks to the backend. LocalBridge runs it in this page;
-// WorkerBridge runs it in its own thread and talks only by message, as a
-// network bridge will. The rest of the frontend can't tell them apart.
+// WorkerBridge runs it in its own thread and talks only by message; NetBridge
+// talks to a game server. The rest of the frontend can't tell them apart.
 
-import type { Command, PlayerId, SimEvent, Snapshot } from '../shared/protocol';
+import type { ClientMsg, InputSource, ServerMsg } from '../shared/net';
+import type { Command, PlayerId, SimEvent, Snapshot, Team } from '../shared/protocol';
 import { TICK } from '../shared/protocol';
 import type { MapSpec } from '../shared/map/spec';
 import { createSim, type Sim, type SimConfig } from '../sim';
 import type { FromWorker, ToWorker } from './sim.worker';
 import SimWorker from './sim.worker?worker&inline';
+import { Predictor } from './predict';
 
 export type TickListener = (snap: Snapshot, events: SimEvent[]) => void;
 
 export interface Bridge {
   /** The match's map. Static for the whole match (a server sends it once on join). */
   readonly map: MapSpec;
+  /** Who we are in this match, and our side. */
+  readonly player: PlayerId;
+  readonly team: Team;
   /** The latest snapshot, available from the start. */
   readonly snapshot: Snapshot;
   /** Queue a command; it is applied on the next backend tick. */
-  send(cmd: Command): void;
+  send(cmd: Command, src?: InputSource): void;
+  /**
+   * Where to draw our own hero this frame, if not where the snapshots put it
+   * (prediction, when the backend is a round trip away).
+   */
+  predicted?(): { x: number; z: number; facing: number } | null;
   /** Subscribe to every backend tick. Returns an unsubscribe function. */
   onTick(fn: TickListener): () => void;
   /**
@@ -36,9 +46,11 @@ export class LocalBridge implements Bridge {
   private pending: Command[] = [];
   private acc = 0;
   readonly map: MapSpec;
+  readonly team: Team;
   snapshot: Snapshot;
 
-  constructor(config: SimConfig, private readonly player: PlayerId = 0) {
+  constructor(config: SimConfig, readonly player: PlayerId = 0) {
+    this.team = config.players?.find((p) => p.id === player)?.team ?? 0;
     this.sim = createSim(config);
     this.map = this.sim.map;
     this.snapshot = this.sim.snapshot();
@@ -80,11 +92,16 @@ export class WorkerBridge implements Bridge {
   private inbox: { snap: Snapshot; events: SimEvent[] }[] = [];
   private lastArrival = 0;
 
+  readonly player: PlayerId = 0;
+  readonly team: Team;
+
   private constructor(
     private readonly worker: Worker,
     readonly map: MapSpec,
     public snapshot: Snapshot,
+    config: SimConfig,
   ) {
+    this.team = config.players?.find((p) => p.id === 0)?.team ?? 0;
     worker.onmessage = (ev: MessageEvent<FromWorker>) => {
       if (ev.data.t === 'tick') this.inbox.push(ev.data);
     };
@@ -95,7 +112,7 @@ export class WorkerBridge implements Bridge {
     return new Promise((resolve, reject) => {
       worker.onerror = (e) => reject(new Error(`backend worker failed: ${e.message}`));
       worker.onmessage = (ev: MessageEvent<FromWorker>) => {
-        if (ev.data.t === 'ready') resolve(new WorkerBridge(worker, config.map, ev.data.snap));
+        if (ev.data.t === 'ready') resolve(new WorkerBridge(worker, config.map, ev.data.snap, config));
       };
       worker.postMessage({ t: 'init', config, player } satisfies ToWorker);
     });
@@ -122,6 +139,113 @@ export class WorkerBridge implements Bridge {
     }
     // How far we are toward the next snapshot, judged by when the last one arrived.
     return Math.min(1, (now - this.lastArrival) / 1000 / TICK);
+  }
+}
+
+/**
+ * A game server, over a WebSocket. Snapshots arrive on the server's clock and
+ * are handed to listeners during advance(). Our own hero is predicted (see
+ * predict.ts), so it answers clicks at once; everything else is shown as the
+ * server last had it, smoothed between snapshots.
+ */
+export class NetBridge implements Bridge {
+  private readonly listeners = new Set<TickListener>();
+  private inbox: Extract<ServerMsg, { t: 'tick' }>[] = [];
+  private lastArrival = 0;
+  private seq = 0;
+  private readonly rtts: number[] = [];
+  private readonly predictor: Predictor;
+  private pinger: ReturnType<typeof setInterval> | null = null;
+  private shown: { x: number; z: number; facing: number } | null = null;
+  private lastFrame = performance.now();
+  /** Set when the server refuses us or the connection drops. */
+  closed: string | null = null;
+
+  private constructor(
+    private readonly ws: WebSocket,
+    readonly map: MapSpec,
+    readonly player: PlayerId,
+    readonly team: Team,
+    public snapshot: Snapshot,
+    /** Hand this back on reconnect to take the same seat. */
+    readonly token: string,
+  ) {
+    this.predictor = new Predictor(map, player);
+    ws.onmessage = (ev: MessageEvent<string>) => {
+      const m = JSON.parse(ev.data) as ServerMsg;
+      if (m.t === 'tick') this.inbox.push(m);
+      else if (m.t === 'pong') this.rtts.splice(0, this.rtts.length >= 7 ? 1 : 0, (performance.now() - m.at) / 1000);
+      else if (m.t === 'refused') this.closed = m.reason;
+    };
+    ws.onclose = () => {
+      this.closed ??= 'disconnected';
+      if (this.pinger) clearInterval(this.pinger);
+    };
+    const ping = () => this.post({ t: 'ping', at: performance.now() });
+    ping();
+    this.pinger = setInterval(ping, 1000);
+  }
+
+  /** Connect and take a seat (the same one again, given its token). */
+  static connect(url: string, token?: string): Promise<NetBridge> {
+    const ws = new WebSocket(url);
+    return new Promise((resolve, reject) => {
+      ws.onerror = () => reject(new Error(`could not reach the server at ${url}`));
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', ...(token ? { token } : {}) } satisfies ClientMsg));
+      ws.onmessage = (ev: MessageEvent<string>) => {
+        const m = JSON.parse(ev.data) as ServerMsg;
+        if (m.t === 'refused') reject(new Error(`the server refused us: ${m.reason}`));
+        if (m.t === 'welcome') resolve(new NetBridge(ws, m.map, m.player, m.team, m.snap, m.token));
+      };
+    });
+  }
+
+  /** The round trip, in seconds: the median of recent pings. */
+  get rtt(): number {
+    if (!this.rtts.length) return 0.1;
+    const sorted = [...this.rtts].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)]!;
+  }
+
+  send(cmd: Command, src: InputSource = 'mouse'): void {
+    const seq = ++this.seq;
+    this.post({ t: 'cmd', seq, cmd, src });
+    const me = this.snapshot.players.find((p) => p.id === this.player);
+    this.predictor.command(cmd, seq, me?.hero ?? null);
+  }
+
+  onTick(fn: TickListener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  advance(): number {
+    const now = performance.now(), dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+    if (this.inbox.length) {
+      for (const m of this.inbox) {
+        this.snapshot = m.snap;
+        this.predictor.snapshot(m.snap, m.ack, this.rtt);
+        for (const fn of this.listeners) fn(m.snap, m.events);
+      }
+      this.inbox = [];
+      this.lastArrival = now;
+    }
+    this.shown = this.predictor.advance(dt);
+    return Math.min(1, (now - this.lastArrival) / 1000 / TICK);
+  }
+
+  predicted(): { x: number; z: number; facing: number } | null {
+    return this.shown;
+  }
+
+  /** Corrections made to our hero so far, in units (for the debug hook and tests). */
+  get corrections(): readonly number[] {
+    return this.predictor.corrections;
+  }
+
+  private post(m: ClientMsg): void {
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
   }
 }
 
