@@ -4,6 +4,7 @@ import { isBlocked } from '../../shared/map/grid';
 import { unitDef } from '../../shared/data/units';
 import { ATK_NONE, type Unit } from '../state';
 import { buildIndex, forNear } from '../spatial';
+import { attackLanded } from '../abilities';
 import { dealDamage, findLive } from '../units';
 import type { Ctx } from '../world';
 
@@ -69,7 +70,10 @@ export function updateProjectiles(ctx: Ctx): void {
     }
     const dx = p.tx - p.x, dz = p.tz - p.z, d = Math.hypot(dx, dz), step = p.speed * ctx.dt;
     if (d <= step) {
-      if (t) dealDamage(ctx, { id: p.src, owner: p.owner }, t, p.damage, p.kind);
+      if (t) {
+        dealDamage(ctx, { id: p.src, owner: p.owner }, t, p.damage, p.kind);
+        attackLanded(ctx, p.src, t, p.reap ?? 0);
+      }
       return false;
     }
     p.x += (dx / d) * step;

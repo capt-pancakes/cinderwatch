@@ -128,17 +128,17 @@ export const ABILITIES = {
     values: { damage: [85, 115, 145, 175], targets: [1, 2, 3, 4] },
     text: 'A ghastly skull tears the life from up to {targets} enemies, leaping from one to the next, for {damage} damage each. Heals you as much as it takes from the first, and half that from the rest.',
   },
-  mend: {
-    name: 'Mend', targeting: 'ally', range: 7, castPoint: 0.25,
-    cooldown: [12, 11, 10, 9], mana: [90, 100, 110, 120],
-    values: { heal: [110, 170, 230, 290] },
-    text: 'Knits an ally\'s wounds (or your own), healing {heal} health.',
+  reap: {
+    name: 'Reap', targeting: 'none', range: 0, castPoint: 0.1,
+    cooldown: [10, 9, 8, 7], mana: [60, 70, 80, 90],
+    values: { base: [40, 60, 80, 100], perStack: [25, 35, 45, 55], window: [6, 6, 6, 6] },
+    text: 'Your next attack within {window} s reaps what it hits: {base} damage, plus {perStack} for each stack of Grave Rot it tears away.',
   },
-  harvest: {
-    name: 'Harvest', targeting: 'passive', range: 0, radius: 8, castPoint: 0,
+  graveRot: {
+    name: 'Grave Rot', targeting: 'passive', range: 0, castPoint: 0,
     cooldown: [0, 0, 0, 0], mana: [0, 0, 0, 0],
-    values: { health: [8, 12, 16, 20], mana: [4, 6, 8, 10] },
-    text: 'Each enemy that dies near you gives you {health} health and {mana} mana; five times as much for a hero.',
+    values: { dps: [4, 6, 8, 10], stacks: [3, 4, 5, 6], duration: [4, 4, 4, 4] },
+    text: 'Your attacks rot what they hit: each adds a stack, up to {stacks}, and every stack deals {dps} damage a second for {duration} s. Turn on another target and the rot leaves the last.',
   },
   deathlyShroud: {
     name: 'Deathly Shroud', targeting: 'none', ult: true, range: 0, radius: 7, castPoint: 0.2,

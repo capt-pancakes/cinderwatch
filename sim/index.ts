@@ -15,7 +15,7 @@ import { hashState } from './hash';
 import { computeVision, isSeen } from './vision';
 import { emptyInventory, passiveGold } from './items';
 import { canSee } from '../shared/vision';
-import { STATE_VERSION, type State } from './state';
+import { STATE_VERSION, type State, type Unit } from './state';
 import { applyCommand } from './systems/commands';
 import { separate, updateProjectiles } from './systems/physics';
 import { updateUnits } from './systems/units';
@@ -162,11 +162,12 @@ function wrap(state: State, world: World): Sim {
       id: u.id, kind: u.kind, team: u.team, owner: u.owner, x: u.x, z: u.z, facing: u.facing,
       hp: u.hp, hpMax: maxHp(u), anim: u.anim, animT: u.animT, invulnerable: invulnerable.has(u.id),
       mana: u.mana, manaMax: maxMana(u), level: u.level, buffs: u.buffs.map((b) => b.key), casting: castingKey(u),
+      ...rotStacks(u),
       ...(u.owner === null ? {} : intent(u)),
     })),
     projectiles: state.projectiles
       .filter((p) => viewer === undefined || p.team === viewer || canSee(vision[viewer]!, p.x, p.z))
-      .map((p) => ({ id: p.id, src: p.src, target: p.target, x: p.x, z: p.z })),
+      .map((p) => ({ id: p.id, src: p.src, target: p.target, x: p.x, z: p.z, ...(p.reap ? { reap: true as const } : {}) })),
     players: state.players.map((p) => ({ ...p, abilities: p.abilities.map((a) => ({ ...a })), items: p.items.map((it) => (it ? { ...it } : null)) })),
     ...(viewer === undefined ? {} : { fog: { ...vision[viewer]!, data: vision[viewer]!.data.slice() } }),
   });
@@ -231,4 +232,9 @@ function wrap(state: State, world: World): Sim {
     serialize: () => JSON.stringify(state),
     hash: () => hashState(state),
   };
+}
+
+function rotStacks(u: Unit): { rot?: number } {
+  const b = u.buffs.find((x) => x.key === 'rot');
+  return b ? { rot: b.value } : {};
 }

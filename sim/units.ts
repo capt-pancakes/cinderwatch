@@ -1,6 +1,5 @@
 // Creating, finding, damaging and removing units.
 
-import { reap } from './abilities';
 import { BOSS, bossSlain } from './boss';
 import { levelForXp, RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
@@ -178,7 +177,6 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
     if (p && p.team !== dst.team) p.kills++;
   }
   shareXp(ctx, dst);
-  reap(ctx, dst);
   if (dst.kind === BOSS) bossSlain(ctx, dst, src.id);
   if (dst.kind === 'core' && ctx.state.winner === null) {
     const winner = (1 - dst.team) as Team;

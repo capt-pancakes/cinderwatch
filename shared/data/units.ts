@@ -96,8 +96,8 @@ export const UNITS = {
     hero: {
       mana: 340, manaRegen: 1.5,
       growth: { hp: 55, regen: 0.15, mana: 28, manaRegen: 0.12, damage: 2.4, armor: 0.3 },
-      abilities: ['soulDrain', 'mend', 'harvest', 'deathlyShroud'],
-      blurb: 'A necromancer who keeps her side alive. Drains, heals, and cheats death.',
+      abilities: ['soulDrain', 'reap', 'graveRot', 'deathlyShroud'],
+      blurb: 'A necromancer. Rots one foe with every attack, reaps the rot in one blow, and lets no ally die.',
     },
   },
   footman: {

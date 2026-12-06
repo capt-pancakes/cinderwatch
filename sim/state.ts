@@ -151,6 +151,8 @@ export interface Unit {
   buffs: Buff[];
   /** Time left before the cast in progress goes off; 0 when not casting. */
   castT: number;
+  /** Grave Rot: the unit this one's rot is on (it leaves when the attacks move on). */
+  rotOn?: EntityId;
   /** The boss: the tick of its next stomp, while it fights. */
   stompAt?: number;
   /** Summons vanish on this tick. */
@@ -177,4 +179,6 @@ export interface Projectile {
   kind: DamageKind;
   /** Who gets the gold if it lands the killing blow, even if the shooter has died since. */
   owner: PlayerId | null;
+  /** A reaping shot (Reap): the ability level. */
+  reap?: number;
 }

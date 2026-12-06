@@ -19,7 +19,7 @@
 // Difficulty (shared/data/bots.ts) changes how often it decides, how well it
 // times last hits, when it retreats, and how keen it is to fight and cast.
 
-import { abilityDef, atLevel, type AbilityDef } from '../shared/data/abilities';
+import { ABILITIES, abilityDef, atLevel, type AbilityDef } from '../shared/data/abilities';
 import { BOT_LEVELS, type BotLevel, type BotTuning } from '../shared/data/bots';
 import { itemDef, type ItemKey } from '../shared/data/items';
 import { buybackCost, RULES } from '../shared/data/rules';
@@ -196,7 +196,7 @@ function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] 
 const BUILDS: Record<string, readonly ItemKey[]> = {
   warden: ['salve', 'swiftBoots', 'cuirass', 'rubyCharm', 'ironBlade', 'wardplate', 'emberBlade', 'bloodheart'],
   ranger: ['salve', 'swiftBoots', 'quickGloves', 'ironBlade', 'rubyCharm', 'emberBlade', 'windTreads', 'bloodheart'],
-  gravecaller: ['clarity', 'salve', 'swiftBoots', 'sapphire', 'rubyCharm', 'stormcrown', 'wardplate', 'bloodheart'],
+  gravecaller: ['salve', 'clarity', 'swiftBoots', 'quickGloves', 'rubyCharm', 'windTreads', 'stormcrown', 'bloodheart'],
   stormcaller: ['clarity', 'salve', 'swiftBoots', 'sapphire', 'rubyCharm', 'stormcrown', 'bloodheart', 'windTreads'],
 };
 const DEFAULT_BUILD: readonly ItemKey[] = ['salve', 'swiftBoots', 'rubyCharm', 'cuirass', 'ironBlade', 'wardplate', 'bloodheart', 'emberBlade'];
@@ -624,16 +624,13 @@ const USES: Record<string, Use> = {
     }
     return null;
   },
-  mend(v, why, def, lvl, slot) {
-    if (why !== 'support' && why !== 'escape') return null;
-    // The most hurt hero within reach (itself included) that the heal won't be wasted on.
-    const heal = atLevel(def.values['heal']!, lvl);
-    let best: Unit | undefined;
-    for (const h of [v.me, ...v.allyHeroes]) {
-      if (edgeDist(v.me, h) > def.range + 1 || hpFrac(h) > 0.6 || maxHp(h) - h.hp < heal * 0.7) continue;
-      if (!best || hpFrac(h) < hpFrac(best)) best = h;
-    }
-    return best ? { t: 'cast', unit: v.me.id, slot, target: best.id } : null;
+  reap(v, why, def, lvl, slot, t) {
+    if (why !== 'fight' || !t || edgeDist(v.me, t) > (unitDef(v.me.kind).attack?.range ?? 0) + 1) return null;
+    // Once the rot is deep, or the burst would finish them.
+    const rot = t.buffs.find((b) => b.key === 'rot' && b.src === v.me.id), stacks = rot?.value ?? 0;
+    const full = atLevel(ABILITIES.graveRot.values.stacks, Math.max(1, rot?.level ?? 1));
+    const burst = atLevel(def.values['base']!, lvl) + stacks * atLevel(def.values['perStack']!, lvl);
+    return stacks >= full - 1 || burst >= t.hp ? { t: 'cast', unit: v.me.id, slot } : null;
   },
   deathlyShroud(v, why, def, _l, slot) {
     if (why !== 'support' && why !== 'escape') return null;

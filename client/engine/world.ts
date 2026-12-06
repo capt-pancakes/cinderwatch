@@ -26,6 +26,8 @@ export interface DrawProjectile {
   target: EntityId;
   x: number;
   z: number;
+  /** A reaping shot (Reap). */
+  reap?: true;
 }
 
 // Rig entity: the bag of pose fields rigHuman() reads.
@@ -66,6 +68,9 @@ interface ArrowView {
   x0: number; y0: number; z0: number;
   dist0: number;
   big: boolean;
+  /** A Gravecaller's bolt: green soul-fire, not a flaming arrow; a reaping one is a skull. */
+  soul: boolean;
+  reap: boolean;
   ember: number;
   x: number; y: number; z: number;
   dx: number; dy: number; dz: number;
@@ -423,11 +428,12 @@ export class World {
       let a = this.arrows.get(p.id);
       if (!a) {
         const src = this.lastSeen.get(p.src);
-        const big = src?.kind === 'tower';
-        const y0 = this.heightAt(p.x, p.z) + (big ? 4.2 : 1.1);
-        a = { x0: p.x, y0, z0: p.z, dist0: Math.max(0.5, Math.hypot(tx - p.x, tz - p.z)), big, ember: 0, x: p.x, y: y0, z: p.z, dx: 0, dy: 0, dz: 1, lI: big ? 28 : 16, lx: p.x, ly: y0, lz: p.z, alive: true, lseed: E.rnd() * 9, lCol: 0xff9040 };
+        const big = src?.kind === 'tower', soul = src?.kind === 'gravecaller', reap = !!p.reap;
+        const y0 = this.heightAt(p.x, p.z) + (big ? 4.2 : soul ? 1.9 : 1.1);
+        a = { x0: p.x, y0, z0: p.z, dist0: Math.max(0.5, Math.hypot(tx - p.x, tz - p.z)), big, soul, reap, ember: 0, x: p.x, y: y0, z: p.z, dx: 0, dy: 0, dz: 1, lI: big ? 28 : reap ? 30 : 16, lx: p.x, ly: y0, lz: p.z, alive: true, lseed: E.rnd() * 9, lCol: soul ? 0x70ff90 : 0xff9040 };
         this.arrows.set(p.id, a);
-        E.sfx('bow', p.x, p.z, 0.5, E.rnd());
+        if (soul) E.sfx('zap', p.x, p.z, reap ? 0.6 : 0.25, E.rnd());
+        else E.sfx('bow', p.x, p.z, 0.5, E.rnd());
       }
       const u = Math.min(1, Math.max(0, 1 - Math.hypot(tx - p.x, tz - p.z) / a.dist0));
       const px = a.x, py = a.y, pz = a.z;
@@ -436,6 +442,11 @@ export class World {
       const dx = a.x - px, dy = a.y - py, dz = a.z - pz, l = Math.hypot(dx, dy, dz);
       if (l > 1e-4) { a.dx = dx / l; a.dy = dy / l; a.dz = dz / l; }
       a.lx = a.x; a.ly = a.y; a.lz = a.z;
+      if (a.soul) {
+        this.soulBolt(a, dt);
+        torches.push(a);
+        continue;
+      }
       E.KIT.arrow.put(E.arrowMatrix(a.x, a.y, a.z, a.dx, a.dy, a.dz), 0, null);
       const hx = a.x + a.dx * 0.25, hy = a.y + a.dy * 0.25, hz = a.z + a.dz * 0.25, k = a.big ? 1.6 : 1;
       E.FX.segs.push(hx, hy, hz, 0.055 * k, hx - a.dx * 0.95 * k, hy - a.dy * 0.95 * k, hz - a.dz * 0.95 * k, 0, 2.6, 1.05, 0.25, 0.85);
@@ -707,8 +718,10 @@ export class World {
         E.sfx('bow', e.x, e.z, 1, 0.3);
         break;
       case 'soulDrain':
-      case 'mend':
         E.sfx('zap', e.x, e.z, 0.5, 0.1);
+        break;
+      case 'reap':
+        E.sfx('charge', e.x, e.z, 0.5, 0.6);
         break;
       case 'deathlyShroud':
         E.sfx('charge', e.x, e.z, 0.8, 0.1);
@@ -788,20 +801,21 @@ export class World {
         if (pts.length > 1) this.skulls.push({ pts, src: e.src, leg: 0, t: 0, sm: 0 });
       }
       E.sfx('zap', e.x, e.z, 0.6, 0);
-    } else if (e.ability === 'mend') {
-      // Green motes rising round the ally, and a ring at their feet.
+    } else if (e.ability === 'reap') {
+      // The rot torn out at once: a burst of green fire and bone-white sparks, and a flash.
       const t = e.ids?.[0] !== undefined ? this.lastSeen.get(e.ids[0]) : undefined;
-      const x = t?.x ?? e.x, z = t?.z ?? e.z, ty = this.heightAt(x, z);
-      E.fxTimed(4, x, ty + 0.07, z, 2.2, 2.2, 0.6, 2.2, 0.9, 0.8, 0.6, { ground: true });
-      for (let i = 0; i < 22; i++) {
-        const a = E.rnd() * Math.PI * 2, r = E.rr(0.2, 0.6);
-        E.fxPart(x + Math.cos(a) * r, ty + E.rr(0.1, 1.2), z + Math.sin(a) * r, 0, E.rr(0.8, 1.8), 0, E.rr(0.6, 1.1), 0.06, 0.7, 2.4, 1.0, { drag: 1 });
+      const x = t?.x ?? e.x, z = t?.z ?? e.z, ty = this.heightAt(x, z) + 0.9;
+      E.fxTimed(4, x, this.heightAt(x, z) + 0.07, z, 3.6, 3.6, 0.5, 2.2, 0.9, 1, 0.6, { ground: true, grow: 0.5 });
+      for (let i = 0; i < 44; i++) {
+        const a = (i / 44) * Math.PI * 2, sp = E.rr(2, 4.5);
+        E.fxPart(x, ty, z, Math.cos(a) * sp, E.rr(0.5, 3), Math.sin(a) * sp, E.rr(0.5, 0.9), 0.1, 0.6, 2.4, 0.9, { drag: 2.5 });
       }
-      E.lightFlash(x, ty + 1.2, z, 0x90ffb0, 90, 0.3, 7);
-      E.sfx('zap', x, z, 0.4, 0.8);
-    } else if (e.ability === 'harvest') {
-      // A wisp leaves the body and drifts up.
-      for (let i = 0; i < 6; i++) E.fxPart(e.x + E.rr(-0.2, 0.2), y + E.rr(0.4, 0.9), e.z + E.rr(-0.2, 0.2), E.rr(-0.2, 0.2), E.rr(1, 2), E.rr(-0.2, 0.2), E.rr(0.6, 1), 0.07, 0.7, 2.0, 1.2, { drag: 1 });
+      // The rot torn out rises off them as a column of green fire.
+      for (let i = 0; i < 18; i++) E.fxPart(x + E.rr(-0.2, 0.2), ty + E.rr(-0.3, 0.6), z + E.rr(-0.2, 0.2), 0, E.rr(2, 4.5), 0, E.rr(0.4, 0.8), 0.09, 0.5, 2.2, 0.8, { drag: 1.2 });
+      E.fxSparks(x, ty, z, 14, 4, 2.2, 2.2, 1.8, { size: 0.06 });
+      E.lightFlash(x, ty + 0.5, z, 0x80ffa0, 160, 0.3, 9);
+      E.FX.shake = Math.min(1, E.FX.shake + 0.15);
+      E.sfx('explode', x, z, 0.6, 0.8);
     } else if (e.ability === 'deathlyShroud') {
       // A violet ring the width of the spell, and a wisp on every ally it took.
       const r = ABILITIES.deathlyShroud.radius * 2.2;
@@ -878,6 +892,24 @@ export class World {
       E.FX.add.push(u.x, y + 0.05, u.z, 1.5 * k, 1.5 * k, 0, 0, 0.5, 1.1, 2.2, 0.3, 4, 0, 0.52, 1);
       if (E.rnd() < dt * 10) E.fxPart(u.x + E.rr(-0.35, 0.35), y + E.rr(0.1, 0.6), u.z + E.rr(-0.35, 0.35), 0, E.rr(0.5, 1.4), 0, E.rr(0.5, 1), 0.04, 0.9, 1.6, 2.6, { drag: 1 });
     }
+    if (b.includes('rot')) {
+      // Grave Rot: green drips and a sickly haze, thicker with every stack.
+      const n = u.rot ?? 1;
+      if (E.rnd() < dt * 5 * n) E.fxPart(u.x + E.rr(-0.3, 0.3), y + E.rr(0.5, 1.4) * sc, u.z + E.rr(-0.3, 0.3), 0, E.rr(-0.8, -0.2), 0, E.rr(0.4, 0.8), 0.05, 0.5, 1.6, 0.4, { drag: 0.5 });
+      E.FX.add.push(u.x, y + 0.05, u.z, 0.6 + n * 0.18, 0.6 + n * 0.18, 0, 0, 0.25, 0.8, 0.2, 0.25, 4, 0, 0.52, 1);
+      tint = [0.85 - n * 0.03, 1.15, 0.8 - n * 0.03];
+      // One green pip per stack, in a row over the head, so you can count them.
+      for (let i = 0; i < n; i++) {
+        const px = (i - (n - 1) / 2) * 0.2, k = 0.85 + 0.15 * Math.sin(this.t * 6 + i);
+        E.FX.add.push(u.x + px, top + 0.3, u.z, 0.14, 0.14, 0, 0, 0.5 * k, 2.6 * k, 0.9 * k, 1, 0, 0, 0, 0);
+      }
+    }
+    if (b.includes('reaping')) {
+      // Reap waiting: green fire round the staff's head.
+      const hy = y + 2.0 * sc;
+      E.FX.add.push(u.x, hy, u.z, 0.7, 0.7, 0, 0, 0.6, 2.4, 1.0, 0.7, 0, 0, 0, 0);
+      if (E.rnd() < dt * 30) E.fxPart(u.x + E.rr(-0.15, 0.15), hy, u.z + E.rr(-0.15, 0.15), 0, E.rr(0.5, 1.2), 0, E.rr(0.3, 0.5), 0.05, 0.5, 2.4, 0.9, { drag: 1 });
+    }
     if (b.includes('shroud')) {
       // Grave-cloth: a pale violet haze, and the unit greys out like a ghost.
       const k = 0.7 + 0.3 * Math.sin(this.t * 4 + u.id);
@@ -890,6 +922,20 @@ export class World {
     if ((b.includes('knock') || b.includes('charge') || b.includes('dash')) && E.rnd() < dt * 30) E.fxDust(u.x, y + 0.1, u.z, 1, 0.5, { a: 0.4 });
     if (b.includes('charge')) E.FX.add.push(u.x, y + 0.9, u.z, 1.8, 1.8, 0, 0, 1.6, 1.2, 0.5, 0.3, 2, 0, 0, 0);
     e.tint = tint;
+  }
+
+  /** A Gravecaller's attack: a mote of green soul-fire with a wispy tail, or for a reaping shot, a skull. */
+  private soulBolt(a: ArrowView, dt: number): void {
+    const E = this.E, k = a.reap ? 1.8 : 1;
+    if (a.reap) E.KIT.gskull.put(E.arrowMatrix(a.x, a.y, a.z, a.dx, 0.8, a.dz).scale(E._tv.set(1.4, 1.4, 1.4)), 0, null);
+    else E.FX.add.push(a.x, a.y, a.z, 0.28, 0.28, 0, 0, 1.4, 3.2, 1.6, 1, 0, 0, 0, 0);
+    E.FX.add.push(a.x, a.y, a.z, 0.9 * k, 0.9 * k, 0, 0, 0.2, 0.9, 0.35, 0.4, 2, 0, 0, 0);
+    E.FX.segs.push(a.x, a.y, a.z, 0.05 * k, a.x - a.dx * 0.7 * k, a.y - a.dy * 0.7 * k, a.z - a.dz * 0.7 * k, 0, 0.5, 2.2, 0.9, 0.7);
+    a.ember += dt * (a.reap ? 60 : 24);
+    while (a.ember > 1) {
+      a.ember -= 1;
+      E.fxPart(a.x + E.rr(-0.08, 0.08), a.y + E.rr(-0.08, 0.08), a.z + E.rr(-0.08, 0.08), E.rr(-0.3, 0.3), E.rr(0, 0.5), E.rr(-0.3, 0.3), E.rr(0.25, 0.5), 0.05, 0.5, 2.2, 0.8, { drag: 1.5 });
+    }
   }
 
   /** Soul Drain skulls in flight: each leg at a fixed speed, a green trail behind, and the stolen life streaming back at every bite. */

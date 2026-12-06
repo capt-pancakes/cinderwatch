@@ -354,28 +354,42 @@ describe('the Gravecaller', () => {
     }
   });
 
-  it('Mend heals an ally or herself, never an enemy', () => {
-    const sim = arena('gravecaller', friend(-22, 0), foe(-20, 2));
-    learn(sim, 0, 1);
-    const f = unit(sim, 2)!;
-    f.hp = 50;
-    run(sim, ticks(0.5), [{ t: 'cast', unit: 1, slot: 1, target: 2 }]);
-    expect(f.hp).toBe(50 + atLevel(ABILITIES.mend.values.heal, 1));
-    player(sim).abilities[1]!.cd = 0;
-    const ev = run(sim, 1, [{ t: 'cast', unit: 1, slot: 1, target: 3 }]);
-    expect(ev).toContainEqual({ t: 'rejected', player: 0, reason: 'must target an ally' });
+  const golem = (x: number, z: number): UnitSpawn => ({ kind: 'golem', team: 1, x, z, orders: [{ t: 'hold' }] });
+  const rotOf = (u: Unit) => u.buffs.find((b) => b.key === 'rot')?.value ?? 0;
+
+  it('Grave Rot stacks on what she keeps hitting, hurts over time, and leaves it when she turns away', () => {
+    const sim = arena('gravecaller', golem(-21, 0), golem(-21, 3));
+    learn(sim, 0, 0, 2);
+    const [a, b] = [unit(sim, 2)!, unit(sim, 3)!];
+    run(sim, ticks(6), [{ t: 'attack', unit: 1, target: a.id }]);
+    const max = atLevel(ABILITIES.graveRot.values.stacks, 2);
+    expect(rotOf(a)).toBe(max);
+    // It hurts on its own, between blows.
+    unit(sim, 1)!.orders = [];
+    const hp = a.hp;
+    run(sim, ticks(1));
+    expect(hp - a.hp).toBeCloseTo(max * atLevel(ABILITIES.graveRot.values.dps, 2), 0);
+    // A new target: the rot leaves the old one.
+    run(sim, ticks(2), [{ t: 'attack', unit: 1, target: b.id }]);
+    expect(rotOf(a)).toBe(0);
+    expect(rotOf(b)).toBeGreaterThanOrEqual(1);
   });
 
-  it('Harvest feeds her on enemies dying nearby', () => {
-    const sim = arena('gravecaller', foe(-23, 0));
-    learn(sim, 0, 0, 1);
-    const h = unit(sim, 1)!;
-    h.hp = 300;
-    h.mana = 10;
-    unit(sim, 2)!.hp = 1;
-    run(sim, ticks(2), [{ t: 'attack', unit: 1, target: 2 }]);
-    expect(unit(sim, 2)).toBeUndefined();
-    expect(h.mana).toBeGreaterThan(10 + atLevel(ABILITIES.harvest.values.mana, 1) - 0.01);
+  it('Reap: the next attack tears the rot away for a burst', () => {
+    const sim = arena('gravecaller', golem(-21, 0));
+    learn(sim, 0, 1, 2);
+    const g = unit(sim, 2)!;
+    run(sim, ticks(5), [{ t: 'attack', unit: 1, target: g.id }]);
+    const stacks = rotOf(g);
+    expect(stacks).toBeGreaterThanOrEqual(3);
+    run(sim, ticks(0.2), [{ t: 'cast', unit: 1, slot: 1 }]);
+    expect(unit(sim, 1)!.buffs.some((b) => b.key === 'reaping')).toBe(true);
+    let reaped: SimEvent[] = [];
+    for (let i = 0; i < ticks(3) && reaped.length === 0; i++) reaped = of(run(sim, 1), 'impact').filter((e) => e.ability === 'reap');
+    expect(reaped).toHaveLength(1);
+    expect(unit(sim, 1)!.buffs.some((b) => b.key === 'reaping')).toBe(false);
+    // Torn away, then a fresh stack from the next blow at most.
+    expect(rotOf(g)).toBe(0);
   });
 
   it('Deathly Shroud keeps her side above 1 health for its duration', () => {

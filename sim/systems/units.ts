@@ -2,7 +2,7 @@
 
 import { unitDef, type AttackDef } from '../../shared/data/units';
 import { ATK_BACKSWING, ATK_NONE, ATK_WINDUP, type Order, type Unit } from '../state';
-import { castAim, castPoint, fireCast } from '../abilities';
+import { attackLanded, castAim, castPoint, fireCast, takeReap } from '../abilities';
 import { RULES } from '../../shared/data/rules';
 import { attackDamage, attackInterval, isDisabled, maxHp } from '../stats';
 import { acquireTarget, dealDamage, drawAggro, edgeDist, findLive } from '../units';
@@ -201,13 +201,14 @@ function runAttack(ctx: Ctx, u: Unit, a: AttackDef): void {
   // The windup is over: the blow lands or the projectile flies.
   const t = findLive(ctx.state, u.atkTarget);
   if (t && edgeDist(u, t) <= a.range + RANGE_GRACE) {
-    const dmg = attackDamage(u, t);
+    const dmg = attackDamage(u, t), reap = takeReap(ctx, u);
     if (a.projectileSpeed) {
       const id = ctx.state.nextId++;
-      ctx.state.projectiles.push({ id, src: u.id, team: u.team, owner: u.owner, target: t.id, x: u.x, z: u.z, tx: t.x, tz: t.z, speed: a.projectileSpeed, damage: dmg, kind: a.kind });
+      ctx.state.projectiles.push({ id, src: u.id, team: u.team, owner: u.owner, target: t.id, x: u.x, z: u.z, tx: t.x, tz: t.z, speed: a.projectileSpeed, damage: dmg, kind: a.kind, ...(reap ? { reap } : {}) });
       ctx.events.push({ t: 'launch', src: u.id, proj: id });
     } else {
       dealDamage(ctx, u, t, dmg, a.kind);
+      attackLanded(ctx, u.id, t, reap);
     }
   }
   u.atkPhase = ATK_BACKSWING;

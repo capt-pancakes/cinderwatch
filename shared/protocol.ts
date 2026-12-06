@@ -102,6 +102,8 @@ export interface UnitState {
   level: number;
   /** Active buff keys (stun, slow, burn, shield, ...), for drawing. */
   buffs: string[];
+  /** Stacks of Grave Rot, if any. */
+  rot?: number;
   /** The ability being cast (during its cast point), or null. */
   casting: string | null;
   /**
@@ -118,6 +120,8 @@ export interface ProjectileState {
   target: EntityId;
   x: number;
   z: number;
+  /** A reaping shot. */
+  reap?: true;
 }
 
 export interface AbilityState {

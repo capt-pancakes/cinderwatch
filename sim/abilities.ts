@@ -6,7 +6,7 @@ import { abilityLevelCap } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
 import { TICK_RATE, type AbilityState, type PlayerState } from '../shared/protocol';
 import { rngRange } from '../shared/rng';
-import { addBuff } from './buffs';
+import { addBuff, removeBuff } from './buffs';
 import { manaRegen, maxHp, maxMana } from './stats';
 import { forNear } from './spatial';
 import type { Buff, Order, Unit } from './state';
@@ -243,14 +243,12 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
     if (!u.dead) u.hp = Math.min(maxHp(u), u.hp + heal);
   },
 
-  mend(ctx, u, lvl, def, _x, _z, t) {
-    if (!t) return;
-    t.hp = Math.min(maxHp(t), t.hp + v(def, 'heal', lvl));
-    ctx.events.push({ t: 'impact', src: u.id, ability: 'mend', x: t.x, z: t.z, ids: [t.id] });
+  reap(ctx, u, lvl, def) {
+    addBuff(ctx, u, { key: 'reaping', src: u, duration: v(def, 'window', lvl), value: lvl, level: lvl });
   },
 
-  harvest() {
-    // Passive: see reap().
+  graveRot() {
+    // Passive: see attackLanded().
   },
 
   deathlyShroud(ctx, u, lvl, def) {
@@ -322,7 +320,6 @@ export function chargeHits(ctx: Ctx, u: Unit, b: Buff): void {
   }
 }
 
-/** Harvest: `dead` has just died. Every enemy Gravecaller near it feeds on it. */
 /** A chain from `first`: up to `jumps` more enemies, each the nearest within `r` of the last that isn't already in it. */
 function chain(ctx: Ctx, u: Unit, first: Unit, jumps: number, r: number): Unit[] {
   const hit = [first];
@@ -343,17 +340,44 @@ function chain(ctx: Ctx, u: Unit, first: Unit, jumps: number, r: number): Unit[]
   return hit;
 }
 
-export function reap(ctx: Ctx, dead: Unit): void {
-  if (unitDef(dead.kind).category === 'structure') return;
-  const def = ABILITIES.harvest, r = def.radius, hero = unitDef(dead.kind).category === 'hero' ? 5 : 1;
-  for (const p of ctx.state.players) {
-    const a = p.abilities.find((ab) => ab.key === 'harvest');
-    if (!a || a.level === 0 || p.hero === null) continue;
-    const u = findLive(ctx.state, p.hero);
-    if (!u || u.team === dead.team || Math.hypot(u.x - dead.x, u.z - dead.z) > r) continue;
-    u.hp = Math.min(maxHp(u), u.hp + v(def, 'health', a.level) * hero);
-    u.mana = Math.min(maxMana(u), u.mana + v(def, 'mana', a.level) * hero);
-    ctx.events.push({ t: 'impact', src: u.id, ability: 'harvest', x: dead.x, z: dead.z });
+/** An attack about to go out: if Reap is waiting, it rides on this one (and is used up). Returns its level, or 0. */
+export function takeReap(ctx: Ctx, u: Unit): number {
+  const b = u.buffs.find((x) => x.key === 'reaping');
+  if (!b) return 0;
+  removeBuff(ctx, u, 'reaping');
+  return b.level;
+}
+
+/**
+ * An attack has landed on `t` (after its own damage): Grave Rot adds a stack,
+ * and takes its rot off whatever the attacker hit before; a reaping attack
+ * then tears all the stacks away for a burst.
+ */
+export function attackLanded(ctx: Ctx, srcId: number, t: Unit, reap: number): void {
+  const u = findLive(ctx.state, srcId);
+  if (!u || t.dead || unitDef(t.kind).category === 'structure') return;
+  const p = heroPlayer(ctx, u), rot = p?.abilities.find((a) => a.key === 'graveRot');
+  if (rot && rot.level > 0) {
+    if (u.rotOn !== undefined && u.rotOn !== t.id) {
+      const old = findLive(ctx.state, u.rotOn);
+      if (old?.buffs.some((b) => b.key === 'rot' && b.src === u.id)) removeBuff(ctx, old, 'rot');
+    }
+    u.rotOn = t.id;
+    const def = ABILITIES.graveRot, b = t.buffs.find((x) => x.key === 'rot');
+    if (b && b.src === u.id) {
+      b.value = Math.min(v(def, 'stacks', rot.level), b.value + 1);
+      b.level = rot.level;
+      b.until = ctx.state.tick + Math.round(v(def, 'duration', rot.level) * TICK_RATE);
+    } else {
+      if (b) removeBuff(ctx, t, 'rot');
+      addBuff(ctx, t, { key: 'rot', src: u, duration: v(def, 'duration', rot.level), value: 1, level: rot.level });
+    }
+  }
+  if (reap > 0) {
+    const def = ABILITIES.reap, b = t.buffs.find((x) => x.key === 'rot' && x.src === u.id), stacks = b?.value ?? 0;
+    if (b) removeBuff(ctx, t, 'rot');
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'reap', x: t.x, z: t.z, ids: [t.id] });
+    dealDamage(ctx, u, t, v(def, 'base', reap) + stacks * v(def, 'perStack', reap), 'magic');
   }
 }
 

@@ -430,26 +430,29 @@ Part 5, buyback and map themes, is done:
   - `#biome=0..4` still picks one directly.
 
 Part 6, a fourth hero, is done:
-- **The Gravecaller:** a ranged support (range 5, 46 damage), the first hero built to keep others alive.
+- **The Gravecaller:** a ranged curse-caster (range 5, 46 damage). It rots one enemy with every attack, reaps the rot in one blow, and keeps its side alive with its ultimate.
   - **Q Soul Drain:** a skull that hits an enemy within 6, then leaps to the nearest enemy within 4 of the last one: 1 / 2 / 3 / 4 targets by rank, 85–175 damage each. The caster heals all it took from the first target and half of it from the rest. (It shares Chain Lightning's chain search.)
-  - **W Mend:** heals an ally (or yourself) within 7 for 110–290.
-  - **E Harvest:** passive. Each enemy that dies within 8 gives 8–20 health and 4–10 mana; five times as much for a hero.
+  - **W Reap:** the next attack within 6 s reaps what it hits for 40–100 damage, plus 25–55 for each stack of Grave Rot it tears away.
+  - **E Grave Rot:** passive. Each attack that lands adds a stack of rot (up to 3 / 4 / 5 / 6 by rank), and each stack deals 4–10 damage a second. A hit refreshes it to 4 s. Hitting a different unit takes the rot off the last one, so it can only be on one unit at a time. It doesn't stick to structures.
   - **R Deathly Shroud:** for 3 / 4 / 5 s, nothing can bring the caster or allies within 7 below 1 health.
-- **New ability kind:** `ally` targeting, for spells cast on a friendly unit (yourself included; not on structures). `targetsUnit()` covers both unit kinds.
+- **How it works:**
+  - The rot is a `rot` buff whose value is the stack count. `Unit.rotOn` records whom it is on.
+  - `attackLanded()` runs when any attack lands, melee or projectile.
+  - Reap is a `reaping` buff on the caster that the next attack to go out takes (`takeReap`). The projectile carries it (`Projectile.reap`), so a shot already in the air when you press W doesn't count.
+- **`ally` targeting:** a new ability kind for spells cast on a friendly unit (yourself included; not on structures). `targetsUnit()` covers both unit kinds. The Gravecaller first had Mend (a heal) and Harvest (health and mana from nearby deaths); playtesting found the heal too weak to invest in, so they became Reap and Grave Rot. No ability uses `ally` targeting now, but it stays for later heroes: ally spells aim at friends, and pressing the key a second time casts on yourself.
 - **Bots:**
-  - A new "support" step comes before fighting.
-  - They Mend the most hurt hero in range (under 60%, missing most of the heal).
-  - They Shroud when an ally hero nearby is under 25% with an enemy hero close.
+  - A "support" step comes before fighting: they Shroud when an ally hero nearby is under 25% with an enemy hero close.
+  - They Reap when the target is one stack short of full or the burst would kill it.
   - They Soul Drain heroes in a fight, and creeps when hurt.
-  - They have a build for the Gravecaller.
+  - Their build leans on attack speed.
 - **Frontend:**
   - The Gravecaller is drawn with a staff, hood and robe, in violet, with a green light.
-  - Soul Drain is a bone skull with green fire in its eyes that flies from the caster's hand to each victim in turn, trailing green. A stream of life runs back to the caster at every bite. Mend is a ring and rising motes. Harvest is a wisp from the body. Shroud is a violet ring, and shrouded units glow pale violet.
-  - Ally spells aim at friends. Pressing an ally spell's key a second time casts it on yourself.
-- **Balance (bot vs bot):**
-  - One lane: the Gravecaller loses to the Stormcaller and the Ranger, and is about even with the Warden. Those games are won by clearing waves, which it can't.
-  - 3v3 on the full map, Gravecaller in place of the Ranger, 10 seeds: 2 losses and 8 draws at 40 minutes.
-  - It is weakest alone, as a support should be; playtesting will decide.
+  - Its attacks are green soul-bolts; a reaping shot is a skull.
+  - Soul Drain is a bone skull with green fire in its eyes that flies from the caster's hand to each victim in turn, trailing green. A stream of life runs back to the caster at every bite.
+  - Rotting units drip green, with one pip over the head per stack (the snapshot carries `rot`, the stack count).
+  - Reap waiting is green fire at the staff's head. The reap itself is a burst and a column of green fire.
+  - Shroud is a violet ring, and shrouded units glow pale violet.
+- **Balance (bot vs bot):** see the commit; playtesting will decide.
 
 ### Later: Multiplayer
 - Run `sim/` on a Node server behind a `WebSocketBridge`.

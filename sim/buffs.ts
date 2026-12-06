@@ -12,9 +12,12 @@
 //   dash     leaping along (vx, vz) (Vault); can't act meanwhile
 //   haste    moves `value` (a fraction) faster
 //   quickdraw  attacks `value` (a fraction) faster (refreshed while learned)
+//   rot      takes Grave Rot damage: `value` stacks at its ability `level` (see attackLanded)
+//   reaping  the next attack reaps (Reap; see takeReap)
 //   shroud   can't be brought below 1 health (Deathly Shroud; see dealDamage)
 //   jotunsFrost  the boss's reward: more damage, armor and regen (RULES.bossReward; see stats.ts)
 
+import { ABILITIES, atLevel } from '../shared/data/abilities';
 import { isBlocked } from '../shared/map/grid';
 import { TICK_RATE } from '../shared/protocol';
 import type { PlayerId } from '../shared/protocol';
@@ -78,6 +81,7 @@ export function updateBuffs(ctx: Ctx): void {
     for (const b of [...u.buffs]) {
       if (u.dead) break;
       if (b.key === 'burn') dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * ctx.dt, 'magic', true);
+      if (b.key === 'rot') dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * atLevel(ABILITIES.graveRot.values.dps, b.level) * ctx.dt, 'magic', true);
       if (b.key === 'salve') u.hp = Math.min(maxHp(u), u.hp + b.value * ctx.dt);
       if (b.key === 'clarity') u.mana = Math.min(maxMana(u), u.mana + b.value * ctx.dt);
       if (b.key === 'knock' || b.key === 'charge' || b.key === 'dash') {
