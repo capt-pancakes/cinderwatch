@@ -30,7 +30,30 @@ function buildMobaBoard(spec, bioIndex) {
 
   const cores = spec.structures.filter(s => s.kind === 'core');
   const camps = spec.camps || [];
-  const hBase = (x, z) => (fbm(x * .05 + sd, z * .05 + 3.1, sd, 3) - .5) * RL[0] * .7 + (fbm(x * .17 + 3, z * .17 + 7, sd + 5, 2) - .5) * RL[1] * .6;
+  const hNoise = (x, z) => (fbm(x * .05 + sd, z * .05 + 3.1, sd, 3) - .5) * RL[0] * .7 + (fbm(x * .17 + 3, z * .17 + 7, sd + 5, 2) - .5) * RL[1] * .6;
+
+  // ---- each side's home: its spawn (behind its core, where heroes appear, heal and command) and the
+  // core itself stand on a raised plateau. The lanes run down off it on ramps (their heights are smoothed
+  // along their length, and the ground beside a road follows the road). Heights are only for the eye.
+  const HOME_R = 5.6, HOME_BANK = 1.6, HOME_UP = 1.5;
+  const homes = (spec.spawns || []).map((s, t) => {
+    const c = cores.find(k => k.team === t); if (!c) return null;
+    const dx = c.x - s.x, dz = c.z - s.z, l = Math.hypot(dx, dz) || 1;
+    return { x: s.x, z: s.z, cx: c.x, cz: c.z, dx: dx / l, dz: dz / l, team: t, top: hNoise(s.x, s.z) + HOME_UP };
+  }).filter(Boolean);
+  /** Distance from a home's spine (spawn to core), and the home, for the nearest one. */
+  const homeDist = (x, z) => {
+    let best = 99, hb = null;
+    for (const h of homes) {
+      const ax = h.cx - h.x, az = h.cz - h.z, L2 = ax * ax + az * az, t = clamp(((x - h.x) * ax + (z - h.z) * az) / (L2 || 1), 0, 1);
+      const d = Math.hypot(x - h.x - ax * t, z - h.z - az * t); if (d < best) { best = d; hb = h; }
+    }
+    return [best, hb];
+  };
+  const hBase = (x, z) => {
+    const h = hNoise(x, z), [d, home] = homeDist(x, z);
+    return home ? lerp(h, home.top, smooth(HOME_R + HOME_BANK, HOME_R, d)) : h;
+  };
 
   // Distance to the nearest lane (and which point of which lane) on a coarse grid, for colouring and levelling; the same for the river.
   const DS = .5, DN = Math.round(spec.w / DS) + 1;
@@ -120,6 +143,19 @@ function buildMobaBoard(spec, bioIndex) {
     c = mixC(c, COL.earthD, smooth(2.4, .5, dRoadAt(x, z) - ROAD_HALF) * .55);
     // Trodden earth around each base.
     for (const k of cores) c = mixC(c, COL.earthD, smooth(9, 5, Math.hypot(x - k.x, z - k.z)) * .6);
+    // The home plateau: flagstones round the spawn, with a ring of pale stone marking the healing pool.
+    for (const h of homes) {
+      const d = Math.hypot(x - h.x, z - h.z);
+      if (d > HOME_R - .4) continue;
+      // Big, calm flagstones (about 1.6 across), so the terrain's triangles don't break them up.
+      const u = (x * .9 + z * .35) * .62, v = (z * .9 - x * .35) * .62, fu = u - Math.floor(u), fv = v - Math.floor(v);
+      const grout = Math.min(fu, 1 - fu, fv, 1 - fv) < .05;
+      let p = mixC(COL.stone, COL.stoneL, .25 + .35 * h2(Math.floor(u), Math.floor(v), sd + 31));
+      if (grout) p = mulC(COL.stone, .78);
+      if (Math.abs(d - (HOME_R - 1.1)) < .18) p = mixC(COL.stoneL, C(0xd8ecd8), .5);
+      c = mixC(c, p, smooth(HOME_R - .4, HOME_R - 1, d));
+      if (!grout && d < HOME_R - 1) return [mulC(c, .9 + .14 * n2), L_MASON, .9];
+    }
     // Trampled clearings at the camps, and wet mud along the river.
     for (const k of camps) c = mixC(c, COL.earthD, smooth(4.2, 2, Math.hypot(x - k.x, z - k.z)) * .7);
     const dw = dRiverAt(x, z);
@@ -228,6 +264,7 @@ function buildMobaBoard(spec, bioIndex) {
     for (const c of camps) if ((c.x - x) ** 2 + (c.z - z) ** 2 < (3 + r) ** 2) return false;
     for (const t of spec.blockers) if ((t.x - x) ** 2 + (t.z - z) ** 2 < (t.r + r + .4) ** 2) return false;
     for (const s of spec.structures) if ((s.x - x) ** 2 + (s.z - z) ** 2 < (5 + r) ** 2) return false;
+    if (homeDist(x, z)[0] < HOME_R + HOME_BANK + 1 + r) return false;
     return true;
   };
   const scatter = (count, r, build) => {
@@ -244,8 +281,72 @@ function buildMobaBoard(spec, bioIndex) {
   scatter(3, 1.2, T => PROP.statue(T, rng));
   scatter(30, .3, T => T.rock(rng.range(.15, .45), 0, 0, 0, mulC(mixC(COL.stoneD, COL.stone, rng()), .9), {}));
 
+  for (const h of homes) decorateHome(B, h, rng, HOME_R);
+
   finalizeMobaBoard(B);
   return B;
+}
+
+/**
+ * Dress a side's home plateau. Everything stands on the back half (away from
+ * the core and the lanes) or right at the edge, so the middle and the way
+ * down stay clear: a low broken wall along the crest, banners in the side's
+ * colours, two braziers (their fire is drawn live: B.fires), a supply stack,
+ * a statue looking out from behind the wall, a dais where heroes appear, and
+ * rune stones glowing round the healing pool. Rocks and cairns dot the bank.
+ */
+function decorateHome(B, h, rng, R) {
+  const cloth = h.team === 0 ? COL.clothR : COL.clothB, face = Math.atan2(h.dx, h.dz);
+  // Polar placement round the spawn: `a` 0 points at the core, PI straight back.
+  const at = (a, r) => { const ang = face + a; return [h.x + Math.sin(ang) * r, h.z + Math.cos(ang) * r, ang]; };
+  const mc = () => mixC(COL.stoneD, COL.stoneL, rng() * .8 + .1);
+  const put = (build, a, r, o = {}) => { const [x, z, ang] = at(a, r); const T = new Soup(); build(T); B.put(T, x, z, Object.assign({ ry: ang + (o.turn || 0) }, o)); };
+
+  // The dais at the spawn, low and round, with a ring of runes let into it.
+  put(T => {
+    T.cyl(1.45, .14, 0, .07, 0, mc(), { n: 12, l: L_MASON });
+    T.cyl(1.15, .05, 0, .16, 0, COL.stoneL, { n: 12, l: L_MASON });
+    for (let k = 0; k < 8; k++) { const a = k / 8 * TAU; T.box(.16, .03, .32, Math.cos(a) * .82, .2, Math.sin(a) * .82, C(0x7fe8c0), { emis: .9, jit: 0, r: [0, -a, 0] }); }
+  }, 0, 0);
+  // Rune stones round the healing pool's edge: short, so they don't get in anyone's way.
+  for (let k = 0; k < 8; k++) {
+    const a = (k + .5) / 8 * TAU; if (Math.cos(a) > .7) continue; // leave the way to the core open
+    put(T => { T.box(.22, .5, .16, 0, .25, 0, mc(), { l: L_MASON }); T.box(.12, .14, .02, 0, .32, .09, C(0x8ff0d0), { emis: 1, jit: 0 }); }, a, R - 1.1, { turn: Math.PI });
+  }
+  // A low broken wall along the back of the crest.
+  for (let k = 0; k < 15; k++) {
+    const a = Math.PI * .45 + k / 14 * Math.PI * 1.1; if (rng() < .18) continue;
+    put(T => {
+      const hgt = .45 + rng() * .35;
+      T.box(1.15, hgt, .42, 0, hgt / 2, 0, mc(), { l: L_MASON });
+      if (rng() < .6) T.box(.55, .22, .36, rng.range(-.25, .25), hgt + .11, 0, mc(), { l: L_MASON });
+    }, a, R + .3, { turn: HPI });
+  }
+  // Banners in the side's colours, on the back arc.
+  for (const a of [Math.PI * .78, Math.PI, Math.PI * 1.22]) put(T => PROP.banner(T, rng, cloth, 2.9), a, R - .5, { turn: Math.PI });
+  // Two braziers, flanking the back of the dais: a stone stand, an iron bowl, coals (and live fire).
+  for (const s of [-1, 1]) {
+    const a = Math.PI * (1 - s * .38), [x, z] = at(a, R - 1.9);
+    put(T => {
+      T.cyl(.26, .7, 0, .35, 0, mc(), { n: 8, l: L_MASON, rt: .8 });
+      T.cyl(.42, .2, 0, .8, 0, COL.iron, { n: 10, l: L_METAL, rt: 1.35, rough: .6 });
+      T.cyl(.34, .06, 0, .9, 0, COL.ember, { n: 10, emis: .9, jit: 0 });
+    }, a, R - 1.9);
+    B.fires.push({ x, y: B.heightAt(x, z) + 1.0, z, size: .55 });
+  }
+  // Supplies: crates and barrels stacked beside the wall, and a cart.
+  for (const s of [-1, 1]) {
+    const a = Math.PI * (1 + s * .6);
+    put(T => { PROP.crate(T, 0, 0, 0, .62, rng); PROP.crate(T, .1, .62, .05, .48, rng, .4); PROP.crate(T, .66, 0, .1, .5, rng, .2); }, a, R - .6);
+    put(T => { PROP.barrel(T, 0, 0, 0, 1.15, rng); PROP.barrel(T, .48, 0, .2, 1.1, rng); }, a + s * .24, R - .9);
+  }
+  put(T => PROP.cart(T, rng), Math.PI * .62, R + .2, { turn: HPI });
+  // A statue keeping watch from behind the wall, and rocks and cairns down the bank.
+  put(T => PROP.statue(T, rng), Math.PI, R + 1.6);
+  for (let k = 0; k < 10; k++) {
+    const a = rng() * TAU; if (Math.cos(a) > .35) continue;
+    put(T => (rng() < .3 ? PROP.cairn(T, rng) : T.rock(rng.range(.25, .6), 0, 0, 0, mc(), {})), a, R + rng.range(1, 2.6));
+  }
 }
 
 /** Chunk meshes, a single shadow-caster mesh, and the lookups other code expects. */

@@ -55,6 +55,8 @@ export class World {
   private readonly hud: HTMLCanvasElement;
   /** A pale light over each jungle camp while something lives in it, so camps can be found at night. */
   private readonly campLights: TorchLight[];
+  /** Braziers on the home plateaus (the board's fires): a flame drawn live, and a warm light. */
+  private readonly braziers: { x: number; y: number; z: number; size: number; light: TorchLight }[];
   /** Zoom eases toward this. */
   private zoomTo = DEFAULT_ZOOM;
 
@@ -86,6 +88,7 @@ export class World {
     E.CAM.elev = (44 * Math.PI) / 180;
     E.CAM.zoom = DEFAULT_ZOOM;
     this.campLights = (map.camps ?? []).map((c, i) => ({ lI: 14, lx: c.x, ly: B.heightAt(c.x, c.z) + 2.6, lz: c.z, alive: true, lseed: i * 1.7, lCol: 0x9ec4ff }));
+    this.braziers = (B.fires as { x: number; y: number; z: number; size: number }[]).map((f, i) => ({ ...f, light: { lI: 16, lx: f.x, ly: f.y + 0.6, lz: f.z, alive: true, lseed: 3 + i * 2.3, lCol: 0xff9a48 } }));
     this.hud = document.getElementById('hud') as HTMLCanvasElement;
     window.addEventListener('resize', () => E.resizeRenderer());
     // Browsers only allow sound after the player does something.
@@ -241,6 +244,7 @@ export class World {
       if (units.some((u) => u.team === NEUTRAL && Math.abs(u.x - c.x) < 6 && Math.abs(u.z - c.z) < 6)) torches.push(this.campLights[i]!);
     }
 
+    this.drawBraziers(dt, torches);
     this.projectiles.draw(s, projectiles, dt, torches);
     s.flights.draw(s, dt);
     this.overlays.draw(s, dt, this.intent, this.aim, this.zone);
@@ -273,6 +277,20 @@ export class World {
   }
 
   /** A unit drawn as a rig: posed, with its buffs, its spell wind-up and the light a hero carries. */
+  /** The home braziers near the camera: a glow, tongues of flame, the odd ember, and their light. */
+  private drawBraziers(dt: number, torches: object[]): void {
+    const fx = this.s.fx, CAM = this.E.CAM;
+    for (const b of this.braziers) {
+      if (Math.abs(b.x - CAM.x) > 30 || Math.abs(b.z - CAM.z) > 30) continue;
+      const k = 0.85 + 0.15 * Math.sin(this.s.t * 11 + b.light.lseed);
+      fx.glow(b.x, b.y + 0.15, b.z, { size: b.size * 1.6 * k, color: [3, 1.5, 0.45], alpha: 0.75 });
+      fx.glow(b.x, b.y + 0.05, b.z, { size: b.size * 3.2, color: [1.2, 0.5, 0.15], alpha: 0.25 });
+      if (fx.rnd() < dt * 26) fx.mote(b.x + fx.rr(-0.15, 0.15), b.y, b.z + fx.rr(-0.15, 0.15), { vel: [fx.rr(-0.15, 0.15), fx.rr(0.9, 1.8), fx.rr(-0.15, 0.15)], life: fx.rr(0.25, 0.45), size: fx.rr(0.1, 0.18) * b.size * 2, color: [3, 1.3, 0.35], drag: 1.5 });
+      if (fx.rnd() < dt * 3) fx.embers(b.x, b.y + 0.2, b.z, 1, 0.2);
+      torches.push(b.light);
+    }
+  }
+
   private drawUnit(u: DrawUnit, dt: number, torches: object[]): void {
     const s = this.s;
     let v = s.views.get(u.id);
