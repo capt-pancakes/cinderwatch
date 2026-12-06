@@ -1,0 +1,7 @@
+{
+  // server/: the game server, in Node. It runs the backend; it never imports the frontend.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2022"], "types": ["node"] },
+  "include": ["server", "shared", "sim"],
+  "exclude": ["**/*.test.ts"]
+}

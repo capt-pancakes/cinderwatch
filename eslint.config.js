@@ -31,6 +31,12 @@ export default tseslint.config(
   { files: ['client/**/*.ts'], languageOptions: { globals: globals.browser } },
   { files: ['sim/**/*.ts', 'shared/**/*.ts'], ignores: ['**/*.test.ts'], rules: backendOnly },
   { files: ['**/*.test.ts', 'vite.config.ts', 'eslint.config.js', 'tools/**/*.ts'], languageOptions: { globals: globals.node } },
+  // The game server runs the backend in Node; like the backend, it never imports the frontend.
+  {
+    files: ['server/**/*.ts'],
+    languageOptions: { globals: globals.node },
+    rules: { 'no-restricted-imports': ['error', { patterns: [{ group: ['**/client/**', '../client'], message: 'The server must not import from client/.' }] }] },
+  },
   // Node scripts; page.evaluate callbacks inside them run in the browser.
   { files: ['tools/**/*.mjs'], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
 );

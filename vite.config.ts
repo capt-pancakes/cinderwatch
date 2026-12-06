@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [legacyEngine('client/engine/legacy'), viteSingleFile()],
   build: { outDir: 'dist', target: 'es2022', assetsInlineLimit: Infinity, reportCompressedSize: false },
   test: {
-    include: ['shared/**/*.test.ts', 'sim/**/*.test.ts', 'client/**/*.test.ts'],
+    include: ['shared/**/*.test.ts', 'sim/**/*.test.ts', 'server/**/*.test.ts', 'client/**/*.test.ts'],
     environment: 'node',
   },
 });

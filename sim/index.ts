@@ -57,11 +57,25 @@ export interface StepResult {
   events: SimEvent[];
 }
 
+/**
+ * One side's eyes on the match: its snapshots, and the events it should hear
+ * of. A view remembers what it showed last, so a server keeps one per team.
+ */
+export interface SimView {
+  /** The snapshot for this tick, and which of the tick's events this side hears of. */
+  frame(events: readonly SimEvent[]): StepResult;
+  snapshot(): Snapshot;
+}
+
 export interface Sim {
   readonly state: Readonly<State>;
   readonly map: MapSpec;
-  /** Advance one tick, applying the commands received since the last tick. */
+  /** Advance one tick, applying the commands received since the last tick: as `config.viewer` sees it. */
   step(commands?: readonly CommandEnvelope[]): StepResult;
+  /** Advance one tick, returning every event; pair with `view()` to serve several sides. */
+  advance(commands?: readonly CommandEnvelope[]): SimEvent[];
+  /** A new view for a side (undefined: sees everything). */
+  view(viewer: Team | undefined): SimView;
   snapshot(): Snapshot;
   serialize(): string;
   hash(): string;
@@ -138,9 +152,6 @@ function wrap(state: State, world: World): Sim {
 
   let invulnerable = computeInvulnerable(state);
   let vision = computeVision(state);
-  const viewer = state.viewer;
-  /** Units in the latest snapshot: events about them still reach the viewer, even the one that kills them. */
-  let shown = new Set<EntityId>();
   const castingKey = (u: State['units'][number]): string | null => {
     const o = u.orders[0];
     if (u.castT <= 0 || o?.t !== 'cast') return null;
@@ -153,82 +164,97 @@ function wrap(state: State, world: World): Sim {
       ...(goal && (goal.t === 'move' || goal.t === 'attackMove') ? { goal: { t: goal.t, x: goal.x, z: goal.z } } : {}),
     };
   };
-  const visible = (u: State['units'][number]): boolean => viewer === undefined || isSeen(vision, viewer, u);
-  const snapshot = (): Snapshot => ({
-    tick: state.tick,
-    winner: state.winner,
-    // Fresh objects, so the frontend can never reach into backend state.
-    units: state.units.filter(visible).map((u) => ({
-      id: u.id, kind: u.kind, team: u.team, owner: u.owner, x: u.x, z: u.z, facing: u.facing,
-      hp: u.hp, hpMax: maxHp(u), anim: u.anim, animT: u.animT, invulnerable: invulnerable.has(u.id),
-      mana: u.mana, manaMax: maxMana(u), level: u.level, buffs: u.buffs.map((b) => b.key), casting: castingKey(u),
-      ...rotStacks(u),
-      ...(u.owner === null ? {} : intent(u)),
-    })),
-    projectiles: state.projectiles
-      .filter((p) => viewer === undefined || p.team === viewer || canSee(vision[viewer]!, p.x, p.z))
-      .map((p) => ({ id: p.id, src: p.src, target: p.target, x: p.x, z: p.z, ...(p.reap ? { reap: true as const } : {}) })),
-    players: state.players.map((p) => ({ ...p, abilities: p.abilities.map((a) => ({ ...a })), items: p.items.map((it) => (it ? { ...it } : null)) })),
-    ...(viewer === undefined ? {} : { fog: { ...vision[viewer]!, data: vision[viewer]!.data.slice() } }),
-  });
-  /** Whether the viewer should hear of an event: it involves something it can see (or saw last tick). */
-  const relevant = (e: SimEvent, now: Set<EntityId>): boolean => {
-    if (viewer === undefined) return true;
-    const known = (id: EntityId | undefined) => id !== undefined && (now.has(id) || shown.has(id));
-    const at = (x: number, z: number) => canSee(vision[viewer]!, x, z);
-    switch (e.t) {
-      case 'spawn': case 'level': return known(e.id);
-      case 'death': return known(e.id);
-      case 'attack': case 'hit': return known(e.src) || known(e.dst);
-      case 'launch': return known(e.src);
-      case 'buff': return known(e.dst);
-      case 'cast': return known(e.src) || at(e.x, e.z);
-      case 'impact': return known(e.src) || at(e.x, e.z) || !!e.ids?.some(known);
-      case 'gold': return state.players.find((p) => p.id === e.player)?.team === viewer;
-      case 'item': return state.players.find((p) => p.id === e.player)?.team === viewer;
-      case 'rejected': case 'victory': case 'boss': case 'buyback': return true;
+  const makeView = (viewer: Team | undefined): SimView => {
+    /** Units in the latest snapshot: events about them still reach the viewer, even the one that kills them. */
+    let shown = new Set<EntityId>();
+    const visible = (u: State['units'][number]): boolean => viewer === undefined || isSeen(vision, viewer, u);
+    const snapshot = (): Snapshot => ({
+      tick: state.tick,
+      winner: state.winner,
+      // Fresh objects, so the frontend can never reach into backend state.
+      units: state.units.filter(visible).map((u) => ({
+        id: u.id, kind: u.kind, team: u.team, owner: u.owner, x: u.x, z: u.z, facing: u.facing,
+        hp: u.hp, hpMax: maxHp(u), anim: u.anim, animT: u.animT, invulnerable: invulnerable.has(u.id),
+        mana: u.mana, manaMax: maxMana(u), level: u.level, buffs: u.buffs.map((b) => b.key), casting: castingKey(u),
+        ...rotStacks(u),
+        ...(u.owner === null ? {} : intent(u)),
+      })),
+      projectiles: state.projectiles
+        .filter((p) => viewer === undefined || p.team === viewer || canSee(vision[viewer]!, p.x, p.z))
+        .map((p) => ({ id: p.id, src: p.src, target: p.target, x: p.x, z: p.z, ...(p.reap ? { reap: true as const } : {}) })),
+      players: state.players.map((p) => ({ ...p, abilities: p.abilities.map((a) => ({ ...a })), items: p.items.map((it) => (it ? { ...it } : null)) })),
+      ...(viewer === undefined ? {} : { fog: { ...vision[viewer]!, data: vision[viewer]!.data.slice() } }),
+    });
+    /** Whether the viewer should hear of an event: it involves something it can see (or saw last tick). */
+    const relevant = (e: SimEvent, now: Set<EntityId>): boolean => {
+      if (viewer === undefined) return true;
+      const known = (id: EntityId | undefined) => id !== undefined && (now.has(id) || shown.has(id));
+      const at = (x: number, z: number) => canSee(vision[viewer]!, x, z);
+      switch (e.t) {
+        case 'spawn': case 'level': return known(e.id);
+        case 'death': return known(e.id);
+        case 'attack': case 'hit': return known(e.src) || known(e.dst);
+        case 'launch': return known(e.src);
+        case 'buff': return known(e.dst);
+        case 'cast': return known(e.src) || at(e.x, e.z);
+        case 'impact': return known(e.src) || at(e.x, e.z) || !!e.ids?.some(known);
+        case 'gold': return state.players.find((p) => p.id === e.player)?.team === viewer;
+        case 'item': return state.players.find((p) => p.id === e.player)?.team === viewer;
+        case 'rejected': case 'victory': case 'boss': case 'buyback': return true;
+      }
+    };
+    return {
+      snapshot,
+      frame(all) {
+        const snap = snapshot();
+        if (viewer === undefined) return { snap, events: [...all] };
+        const now = new Set(snap.units.map((u) => u.id));
+        const events = all.filter((e) => relevant(e, now));
+        shown = now;
+        return { snap, events };
+      },
+    };
+  };
+  const main = makeView(state.viewer);
+
+  const advance = (commands: readonly CommandEnvelope[] = []): SimEvent[] => {
+    const ctx = makeCtx(state, world);
+    // Once a core has fallen the match is over: time stops for everyone.
+    if (state.winner === null) {
+      // Bots decide from the state as it stands, and their commands go
+      // through the same front door as everyone else's.
+      for (const env of botCommands(ctx)) applyCommand(ctx, env);
+      for (const env of commands) applyCommand(ctx, env);
+      spawnWaves(ctx);
+      spawnCamps(ctx);
+      spawnBoss(ctx);
+      respawnHeroes(ctx);
+      auras(ctx);
+      updateUnits(ctx);
+      bossStomps(ctx);
+      updateBuffs(ctx);
+      landEffects(ctx);
+      updateProjectiles(ctx);
+      separate(ctx);
+      regen(ctx);
+      passiveGold(ctx);
+      tickHeroes(ctx);
+      expireSummons(ctx);
+      removeDead(state);
+      invulnerable = computeInvulnerable(state);
+      vision = computeVision(state);
+      state.tick++;
     }
+    return ctx.events;
   };
 
   return {
     state,
     map: state.map,
-    step(commands = []) {
-      const ctx = makeCtx(state, world);
-      // Once a core has fallen the match is over: time stops for everyone.
-      if (state.winner === null) {
-        // Bots decide from the state as it stands, and their commands go
-        // through the same front door as everyone else's.
-        for (const env of botCommands(ctx)) applyCommand(ctx, env);
-        for (const env of commands) applyCommand(ctx, env);
-        spawnWaves(ctx);
-        spawnCamps(ctx);
-        spawnBoss(ctx);
-        respawnHeroes(ctx);
-        auras(ctx);
-        updateUnits(ctx);
-        bossStomps(ctx);
-        updateBuffs(ctx);
-        landEffects(ctx);
-        updateProjectiles(ctx);
-        separate(ctx);
-        regen(ctx);
-        passiveGold(ctx);
-        tickHeroes(ctx);
-        expireSummons(ctx);
-        removeDead(state);
-        invulnerable = computeInvulnerable(state);
-        vision = computeVision(state);
-        state.tick++;
-      }
-      const snap = snapshot();
-      if (viewer === undefined) return { snap, events: ctx.events };
-      const now = new Set(snap.units.map((u) => u.id));
-      const events = ctx.events.filter((e) => relevant(e, now));
-      shown = now;
-      return { snap, events };
-    },
-    snapshot,
+    step: (commands = []) => main.frame(advance(commands)),
+    advance,
+    view: makeView,
+    snapshot: main.snapshot,
     serialize: () => JSON.stringify(state),
     hash: () => hashState(state),
   };
