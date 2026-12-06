@@ -2,7 +2,7 @@
 // every frame the buff lasts. A new buff's look is a new entry here.
 
 import type { Rig, DrawUnit, Stage, UnitView } from './stage';
-import { baseTint, lookOf, type Tint } from './rigs';
+import { baseTint, type Tint } from './rigs';
 
 /** A buffed unit, and where on it things go. */
 export interface Buffed {
@@ -34,7 +34,7 @@ export interface BuffLook {
  */
 type P3 = [number, number, number];
 function hands({ s, u, v, y, sc }: Buffed): [P3, P3] {
-  if (!lookOf(u.kind).body) {
+  if (!v.look.body) {
     const o = s.E.RIGOUT;
     return [[o.handR.x, o.handR.y, o.handR.z], [o.handL.x, o.handL.y, o.handL.z]];
   }

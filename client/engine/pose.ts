@@ -6,7 +6,6 @@
 import { abilityDef } from '../../shared/data/abilities';
 import { unitDef } from '../../shared/data/units';
 import { buffPose } from './buffs';
-import { lookOf } from './rigs';
 import { SPELLS } from './spells';
 import type { DrawUnit, Stage, UnitView } from './stage';
 
@@ -46,7 +45,7 @@ export function pose(s: Stage, v: UnitView, u: DrawUnit, dt: number): void {
   if (atk && u.anim === 'attack') {
     // The blow lands when the windup ends: map that onto the rig's strike (t ≈ 0.45).
     const t = u.animT;
-    if (lookOf(u.kind).lunge) {
+    if (v.look.lunge) {
       // Four legs, no arms: lunge in on the bite and spring back.
       const k = t < atk.windup ? Math.pow(t / atk.windup, 2) : Math.max(0, 1 - (t - atk.windup) / Math.max(0.05, atk.backswing));
       const reach = 0.35 * e.scale;

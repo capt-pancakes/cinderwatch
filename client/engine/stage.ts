@@ -6,6 +6,7 @@ import type { LegacyEngine } from 'virtual:legacy-engine';
 import type { EntityId, UnitState, UnitTeam } from '../../shared/protocol';
 import { Fx } from './fx';
 import { InFlight } from './inflight';
+import type { UnitLook } from './rigs';
 
 /** A unit as the renderer sees it: a snapshot unit, smoothed. */
 export interface DrawUnit extends UnitState {
@@ -41,6 +42,8 @@ export interface Rig {
 export interface UnitView {
   kind: string;
   team: UnitTeam;
+  /** Its look, resolved once: its kind's, dressed by its Commander (dress.ts). */
+  look: UnitLook;
   e: Rig;
   hero: boolean;
   /** Seconds left of the follow-through after a cast went off. */

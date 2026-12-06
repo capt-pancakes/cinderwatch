@@ -240,7 +240,7 @@ export class World {
       if (u.kind === 'tower' || u.kind === 'core') this.structures.draw(s, u, dt);
       else this.drawUnit(u, dt, torches);
       const def = unitDef(u.kind), v = s.views.get(u.id);
-      const top = u.kind === 'tower' ? 5.2 : u.kind === 'core' ? 10.2 : barTop(u, v?.e.scale ?? 1);
+      const top = u.kind === 'tower' ? 5.2 : u.kind === 'core' ? 10.2 : barTop(v ?? u, v?.e.scale ?? 1);
       this.bars.push({
         x: u.x, y: this.heightAt(u.x, u.z) + top, z: u.z,
         frac: Math.max(0, u.hp / u.hpMax), team: u.team,

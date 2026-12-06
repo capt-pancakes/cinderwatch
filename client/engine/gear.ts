@@ -29,7 +29,7 @@ const RECIPES: Record<string, { cap: number; rad: number; build: (S: Soup, E: Le
   },
   // A tall tower shield: dark steel, a gold rim and stripe, a boss.
   towerShield: {
-    cap: 8, rad: 0.3,
+    cap: 96, rad: 0.3,
     build(S, E) {
       const C = E.COL, face = E.mulC(C.iron, 1.05), gold = E.mulC(C.gold, 0.7), M = E.L_METAL;
       S.box(0.46, 0.76, 0.05, 0, 0.04, 0, face, { l: M, rough: 0.55, jit: 0 });
@@ -181,7 +181,203 @@ const RECIPES: Record<string, { cap: number; rad: number; build: (S: Soup, E: Le
       S.add(E.gOct(), { s: [0.1, 0.15, 0.1], p: [0, 1.12, 0], c: gem, rough: 0.15, emis: 0.8, jit: 0 });
     },
   },
+  // ------------------------------------------------ lane creeps' skins (shared/data/flair.ts): many at once
+  // The Bastion's men-at-arms: an arming sword, a gold-rimmed kite shield, a sallet with a gold band, a blue tabard.
+  armingSword: {
+    cap: 200, rad: 0.05,
+    build(S, E) {
+      const C = E.COL, steel = E.mulC(C.steel, 1.2), M = E.L_METAL;
+      S.box(0.04, 0.12, 0.04, 0, 0, 0, C.leather, {});
+      S.box(0.2, 0.035, 0.05, 0, 0.07, 0, E.mulC(C.gold, 0.8), { l: M, rough: 0.4 });
+      S.box(0.055, 0.5, 0.02, 0, 0.34, 0, steel, { l: M, rough: 0.3 });
+      S.cone(0.03, 0.08, 0, 0.63, 0, steel, { n: 4, l: M });
+    },
+  },
+  kiteGold: {
+    cap: 200, rad: 0.2,
+    build(S, E) {
+      const C = E.COL, face = E.C(0x2c4f86), gold = E.mulC(C.gold, 0.85), M = E.L_METAL;
+      S.box(0.32, 0.3, 0.04, 0, 0.08, 0, face, { l: E.L_WOOD, jit: 0 });
+      S.box(0.22, 0.14, 0.04, 0, -0.13, 0, face, { l: E.L_WOOD, jit: 0 });
+      S.box(0.1, 0.1, 0.04, 0, -0.24, 0, face, { l: E.L_WOOD, jit: 0 });
+      for (const sg of [-1, 1]) S.box(0.03, 0.42, 0.05, sg * 0.16, 0.02, 0.005, gold, { l: M, rough: 0.4, jit: 0 });
+      S.box(0.34, 0.03, 0.05, 0, 0.23, 0.005, gold, { l: M, rough: 0.4, jit: 0 });
+      S.box(0.04, 0.4, 0.05, 0, 0.0, 0.01, gold, { l: M, rough: 0.4, jit: 0 });
+    },
+  },
+  sallet: {
+    cap: 200, rad: 0.16,
+    build(S, E) {
+      const C = E.COL, steel = E.mulC(C.steel, 1.05), M = E.L_METAL;
+      S.add(E.gDome(8, 3), { s: [0.19, 0.18, 0.2], p: [0, 0.16, 0], c: steel, l: M, rough: 0.4 });
+      S.box(0.36, 0.03, 0.4, 0, 0.17, -0.02, steel, { l: M, rough: 0.4 });
+      S.cyl(0.195, 0.035, 0, 0.22, 0, E.mulC(C.gold, 0.85), { n: 8, l: M, rough: 0.35 });
+    },
+  },
+  tabardBlue: {
+    cap: 200, rad: 0.2,
+    build(S, E) {
+      const cloth = E.C(0x2c4f86), gold = E.mulC(E.COL.gold, 0.8), L = E.L_CLOTH;
+      S.box(0.3, 0.44, 0.27, 0, 0.21, 0, cloth, { l: L });
+      S.box(0.06, 0.3, 0.28, 0, 0.25, 0.0, gold, { l: L, jit: 0 });
+    },
+  },
+  // The Skirmisher's raiders: a hatchet, a fur hood.
+  hatchet: {
+    cap: 200, rad: 0.06,
+    build(S, E) {
+      const C = E.COL, iron = E.mulC(C.iron, 1.1), M = E.L_METAL;
+      S.seg([0, -0.05, 0], [0, 0.52, 0], 0.022, 0.02, C.woodD, { l: E.L_WOOD, n: 4 });
+      S.box(0.04, 0.14, 0.17, 0, 0.44, 0.08, iron, { l: M, rough: 0.5 });
+      S.box(0.045, 0.2, 0.04, 0, 0.44, 0.17, E.mulC(C.steel, 1.1), { l: M, rough: 0.35 });
+    },
+  },
+  furHood: {
+    cap: 200, rad: 0.2,
+    build(S, E) {
+      const fur = E.C(0x6a4a2c), furL = E.C(0x9a7650), L = E.L_CLOTH;
+      S.add(E.gDome(8, 4), { s: [0.2, 0.17, 0.21], p: [0, 0.19, -0.03], c: fur, l: L });
+      S.box(0.36, 0.2, 0.12, 0, 0.08, -0.14, fur, { l: L });
+      S.box(0.32, 0.06, 0.06, 0, 0.21, 0.15, furL, { l: L });
+      for (const sg of [-1, 1]) S.cone(0.05, 0.1, sg * 0.11, 0.33, -0.02, furL, { n: 4, l: L });
+    },
+  },
+  // The Boneherd's skeletons: a notched, rusted blade.
+  rustBlade: {
+    cap: 200, rad: 0.05,
+    build(S, E) {
+      const C = E.COL, rust = E.mixC(C.iron, E.C(0x7a4020), 0.55), M = E.L_METAL;
+      S.box(0.035, 0.12, 0.035, 0, 0, 0, C.woodD, {});
+      S.box(0.15, 0.03, 0.04, 0, 0.07, 0, rust, { l: M, rough: 0.7 });
+      S.box(0.06, 0.46, 0.02, 0, 0.32, 0, rust, { l: M, rough: 0.7 });
+      for (const y of [0.2, 0.38]) S.box(0.025, 0.04, 0.025, 0.03, y, 0, C.black, { jit: 0 });
+    },
+  },
+  // The Puppeteer's soldiers: a violet cowl.
+  cowlViolet: {
+    cap: 200, rad: 0.2,
+    build(S, E) {
+      const cloth = E.C(0x3a1f48), trim = E.C(0xb04ad0), L = E.L_CLOTH;
+      S.add(E.gDome(8, 4), { s: [0.2, 0.18, 0.21], p: [0, 0.19, -0.03], c: cloth, l: L });
+      S.box(0.34, 0.22, 0.1, 0, 0.1, -0.15, cloth, { l: L });
+      S.box(0.3, 0.04, 0.05, 0, 0.21, 0.15, trim, { l: L, emis: 0.25 });
+      for (const sg of [-1, 1]) S.box(0.06, 0.24, 0.2, sg * 0.18, 0.1, -0.04, E.mulC(cloth, 0.8), { l: L });
+    },
+  },
+  // ------------------------------------------------------------------- flair: a share of them
+  // A crest of red plumes on the helm.
+  plume: {
+    cap: 80, rad: 0.2,
+    build(S, E) {
+      const red = E.C(0xc0302a), redL = E.C(0xe05a40), L = E.L_CLOTH;
+      S.box(0.04, 0.06, 0.06, 0, 0.33, 0, E.mulC(E.COL.gold, 0.8), { l: E.L_METAL });
+      for (let i = 0; i < 5; i++) {
+        const z = -0.14 + i * 0.07;
+        S.box(0.05, 0.16 - Math.abs(i - 2) * 0.03, 0.08, 0, 0.42 - Math.abs(i - 2) * 0.02, z, i % 2 ? redL : red, { l: L });
+      }
+    },
+  },
+  // A dark iron helm with two great curving horns.
+  hornedHelm: {
+    cap: 80, rad: 0.3,
+    build(S, E) {
+      const C = E.COL, iron = E.mulC(C.iron, 0.9), horn = E.mulC(C.bone, 0.95), M = E.L_METAL;
+      S.add(E.gDome(8, 3), { s: [0.19, 0.18, 0.2], p: [0, 0.16, 0], c: iron, l: M, rough: 0.5 });
+      S.box(0.04, 0.13, 0.03, 0, 0.14, 0.19, C.ironL, { l: M });
+      for (const sg of [-1, 1]) {
+        S.seg([sg * 0.15, 0.24, 0], [sg * 0.27, 0.32, 0.02], 0.045, 0.035, horn, { n: 5 });
+        S.seg([sg * 0.27, 0.32, 0.02], [sg * 0.31, 0.46, 0.06], 0.035, 0.02, horn, { n: 5 });
+        S.cone(0.02, 0.08, sg * 0.31, 0.5, 0.07, E.mulC(horn, 0.7), { n: 4 });
+      }
+    },
+  },
+  // A wolf pelt over the shoulders, the head on one side.
+  peltMantle: {
+    cap: 80, rad: 0.3,
+    build(S, E) {
+      const fur = E.C(0x7a7064), furD = E.C(0x4e463e), L = E.L_CLOTH;
+      S.box(0.48, 0.1, 0.32, 0, 0.45, -0.02, fur, { l: L });
+      S.box(0.42, 0.34, 0.06, 0, 0.27, -0.16, furD, { l: L });
+      for (const sg of [-1, 1]) S.box(0.1, 0.2, 0.28, sg * 0.24, 0.36, -0.02, fur, { l: L });
+      S.sph(0.09, 0.2, 0.5, 0.1, fur, { w: 6, h: 4, sc: [1, 0.8, 1.3] });
+      for (const x of [0.16, 0.24]) S.cone(0.025, 0.06, x, 0.58, 0.06, furD, { n: 4 });
+    },
+  },
+  // Red war paint: stripes across the eyes and down the cheeks.
+  warpaint: {
+    cap: 80, rad: 0.2,
+    build(S) {
+      const red: Col = [0.85, 0.12, 0.08];
+      S.box(0.3, 0.035, 0.03, 0, 0.19, 0.175, red, { jit: 0, emis: 0.15 });
+      for (const sg of [-1, 1]) S.box(0.03, 0.12, 0.03, sg * 0.09, 0.12, 0.17, red, { jit: 0, emis: 0.15 });
+    },
+  },
+  // A porcelain mask: a pale face with painted cheeks and dark eye slits.
+  porcelainMask: {
+    cap: 80, rad: 0.2,
+    build(S, E) {
+      const white: Col = [0.95, 0.92, 0.9], rose: Col = [0.95, 0.35, 0.6], C = E.COL;
+      S.box(0.24, 0.26, 0.04, 0, 0.16, 0.19, white, { rough: 0.2, jit: 0 });
+      for (const sg of [-1, 1]) {
+        S.box(0.06, 0.02, 0.02, sg * 0.06, 0.19, 0.215, C.black, { jit: 0 });
+        S.box(0.045, 0.045, 0.02, sg * 0.085, 0.11, 0.212, rose, { jit: 0 });
+      }
+      S.box(0.08, 0.015, 0.02, 0, 0.07, 0.212, C.black, { jit: 0 });
+    },
+  },
+  // A small iron lantern on a hook at the hip, a violet flame inside.
+  hexLantern: {
+    cap: 80, rad: 0.15,
+    build(S, E) {
+      const C = E.COL, iron = E.mulC(C.iron, 0.9), M = E.L_METAL, flame: Col = [1, 0.4, 1];
+      S.seg([0.2, 0.12, 0.08], [0.24, -0.04, 0.1], 0.01, 0.01, iron, { l: M, n: 3 });
+      S.box(0.09, 0.12, 0.09, 0.24, -0.11, 0.1, flame, { emis: 0.9, jit: 0 });
+      for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) S.box(0.015, 0.14, 0.015, 0.24 + x * 0.05, -0.11, 0.1 + z * 0.05, iron, { l: M, jit: 0 });
+      S.cone(0.07, 0.06, 0.24, -0.02, 0.1, iron, { n: 4, l: M });
+    },
+  },
+  // A jester's crown: three floppy violet and gold points, a bell at each tip.
+  jesterCrown: {
+    cap: 80, rad: 0.3,
+    build(S, E) {
+      const v = E.C(0x6a2a88), g = E.mulC(E.COL.gold, 0.9), L = E.L_CLOTH;
+      S.cyl(0.19, 0.06, 0, 0.26, 0, v, { n: 8, l: L });
+      for (const [i, sg] of [[0, -1], [1, 0], [2, 1]] as const) {
+        const c = i === 1 ? g : v, tx = sg * 0.24, ty = i === 1 ? 0.56 : 0.44;
+        S.seg([sg * 0.08, 0.3, 0], [tx, ty, -0.05], 0.06, 0.02, c, { n: 5, l: L });
+        S.sph(0.035, tx, ty - 0.03, -0.05, g, { l: E.L_METAL, w: 5, h: 4, emis: 0.2 });
+      }
+    },
+  },
+  // Back banners: the Bastion's blue and gold, the Skirmisher's red war banner, the Boneherd's tattered black rag.
+  bannerGold: { cap: 64, rad: 0.4, build: (S, E) => banner(S, E, E.C(0x2c4f86), E.mulC(E.COL.gold, 0.9), false) },
+  bannerRed: { cap: 64, rad: 0.4, build: (S, E) => banner(S, E, E.C(0xc8321e), E.C(0xe8c060), false) },
+  bannerTattered: { cap: 64, rad: 0.4, build: (S, E) => banner(S, E, E.C(0x4a4f46), E.C(0x8ad060), true) },
+  // Gilded plate: bright gold over the chest and shoulders.
+  plateGold: {
+    cap: 80, rad: 0.2,
+    build(S, E) {
+      const g = E.mulC(E.COL.gold, 1.1), M = E.L_METAL;
+      S.box(0.33, 0.3, 0.26, 0, 0.27, 0, g, { l: M, rough: 0.35 });
+      for (const sg of [-1, 1]) S.sph(0.1, sg * 0.21, 0.44, 0, g, { l: M, w: 6, h: 4, smooth: false, rough: 0.35 });
+    },
+  },
 };
+
+/** A small banner on a pole on the back: cloth, a stripe, perhaps torn. */
+function banner(S: Soup, E: LegacyEngine, cloth: Col, stripe: Col, torn: boolean): void {
+  const L = E.L_CLOTH;
+  S.seg([0.1, 0.0, -0.17], [0.1, 1.25, -0.2], 0.02, 0.016, E.COL.woodD, { l: E.L_WOOD, n: 4 });
+  S.seg([-0.08, 1.15, -0.2], [0.28, 1.15, -0.2], 0.012, 0.012, E.COL.woodD, { l: E.L_WOOD, n: 4 });
+  if (torn) {
+    for (const [x, h] of [[-0.04, 0.42], [0.06, 0.3], [0.16, 0.46], [0.25, 0.24]] as const) S.box(0.09, h, 0.02, x, 1.14 - h / 2, -0.21, cloth, { l: L, dbl: true });
+    S.box(0.3, 0.04, 0.025, 0.1, 1.05, -0.21, stripe, { l: L, jit: 0 });
+  } else {
+    S.box(0.34, 0.46, 0.02, 0.1, 0.9, -0.21, cloth, { l: L, jit: 0, dbl: true });
+    S.box(0.06, 0.46, 0.025, 0.1, 0.9, -0.21, stripe, { l: L, jit: 0 });
+    S.cone(0.05, 0.08, 0.1, 1.3, -0.2, stripe, { n: 4, l: E.L_METAL });
+  }
+}
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 /** Add the gear to the legacy item kit, once. */

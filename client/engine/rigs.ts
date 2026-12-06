@@ -7,6 +7,7 @@ import type { LegacyEngine } from 'virtual:legacy-engine';
 import { unitDef } from '../../shared/data/units';
 import type { UnitState, UnitTeam } from '../../shared/protocol';
 import type { Rgb } from './fx';
+import { dressesOf, dressLook } from './dress';
 import { addGear } from './gear';
 import type { DrawUnit, Rig, Stage, UnitView } from './stage';
 
@@ -38,6 +39,10 @@ export interface UnitLook {
   light?: number;
   /** Extra items (gear.ts) worn on the torso or the head of a human rig. */
   worn?: { torso?: readonly string[]; head?: readonly string[] };
+  /** Without a `body`: which human body, a footman's or a skeleton's. By default the footman's on team 0, the skeleton's otherwise. */
+  human?: 'foot' | 'skel';
+  /** Drawn each frame after the rig (dress.ts: a flaming bow's embers). */
+  fx?: (s: Stage, v: UnitView, head: THREE.Matrix4) => void;
 }
 
 type Death = 'bones' | 'fur' | 'bug' | 'rock';
@@ -121,7 +126,7 @@ export const UNIT_LOOKS: Record<string, UnitLook> = {
   skeleton: {
     gear: (I) => ({ scale: 0.72, weapon: I.sword, shamble: true }),
     tint: (team) => (team === 0 ? [1.1, 1.15, 0.85] : [0.95, 0.85, 1.05]),
-    body: (E, e) => E.rigHuman(E.KIT.skel, E.SPEC.skel, e),
+    human: 'skel',
     eyes: { eye: [0.058, 0.185, 0.152, 0.07], glow: [0.6, 3.2, 0.8] },
   },
   // The Corpse Ogre: a huge grey-green ogre stitched together, a club, green eyes.
@@ -186,8 +191,8 @@ export function lookOf(kind: string): UnitLook {
 }
 
 /** A unit's colouring with no buffs on. */
-export function baseTint(s: Stage, v: { kind: string; team: UnitTeam }): readonly number[] | null {
-  const look = lookOf(v.kind);
+export function baseTint(s: Stage, v: { kind: string; team: UnitTeam; look?: UnitLook }): readonly number[] | null {
+  const look = v.look ?? lookOf(v.kind);
   if (look.wild) {
     const t = (s.E.BIOMES[s.biome]?.tints as Record<string, readonly number[]> | undefined)?.[v.kind];
     if (t) return t;
@@ -195,23 +200,26 @@ export function baseTint(s: Stage, v: { kind: string; team: UnitTeam }): readonl
   return typeof look.tint === 'function' ? look.tint(v.team) : look.tint;
 }
 
-/** A fresh rig for a unit seen for the first time. */
+/** Which human body a look is drawn with on a side (undefined for a bestiary body). */
+export const humanOf = (look: UnitLook, team: UnitTeam): 'foot' | 'skel' | undefined => (look.body ? undefined : (look.human ?? (team === 0 ? 'foot' : 'skel')));
+
+/** A fresh rig for a unit seen for the first time: its kind's look, dressed by its Commander (dress.ts). */
 export function makeView(s: Stage, u: UnitState): UnitView {
-  const E = s.E, look = lookOf(u.kind), hero = unitDef(u.kind).category === 'hero';
+  const E = s.E, look = dressLook(lookOf(u.kind), dressesOf(u)), hero = unitDef(u.kind).category === 'hero';
   addGear(E);
   const e: Rig = { x: u.x, y: 0, z: u.z, yaw: u.facing, ph: E.rnd() * 6, mv: 0, atk: -1, flash: 0, flinch: 0, scale: 0.9, tint: null, weapon: null, wScale: 1, shield: null };
   Object.assign(e, look.gear(E.KIT.item, u.team));
-  e.tint = baseTint(s, u);
-  const v: UnitView = { kind: u.kind, team: u.team, e, hero, castHold: 0, strike: null };
+  const v: UnitView = { kind: u.kind, team: u.team, look, e, hero, castHold: 0, strike: null };
+  e.tint = baseTint(s, v);
   if (hero) v.light = { lI: 26, lx: u.x, ly: 2, lz: u.z, alive: true, lseed: E.rnd() * 9, lCol: look.light ?? 0xffb070 };
   return v;
 }
 
 /** Put a unit's rig (posed in `e`) into this frame's instanced meshes. */
 export function rigFor(s: Stage, v: UnitView, e: Rig): THREE.Matrix4 {
-  const E = s.E, look = lookOf(v.kind);
+  const E = s.E, look = v.look;
   if (look.body) return look.body(E, e);
-  const M: THREE.Matrix4 = v.team === 0 ? E.rigHuman(E.KIT.foot, E.SPEC.foot, e) : E.rigHuman(E.KIT.skel, E.SPEC.skel, e);
+  const M: THREE.Matrix4 = humanOf(look, v.team) === 'foot' ? E.rigHuman(E.KIT.foot, E.SPEC.foot, e) : E.rigHuman(E.KIT.skel, E.SPEC.skel, e);
   if (look.worn) {
     // rigHuman leaves the torso's matrix in _M[2] and returns the head's.
     const I = E.KIT.item, torso = E._M[2];
@@ -225,7 +233,8 @@ const SKELETON_EYES = { eye: [0.058, 0.185, 0.152, 0.07] as Eye, glow: [3.4, 0.9
 
 /** Draw a rig and its eyes, if it has any. */
 export function drawRig(s: Stage, v: UnitView): void {
-  const M = rigFor(s, v, v.e), eyes = lookOf(v.kind).eyes ?? (v.team === 1 ? SKELETON_EYES : undefined);
+  const M = rigFor(s, v, v.e), eyes = v.look.eyes ?? (humanOf(v.look, v.team) === 'skel' ? SKELETON_EYES : undefined);
+  v.look.fx?.(s, v, M);
   if (eyes) drawEyes(s, M, v.e.scale, eyes);
 }
 
@@ -241,8 +250,8 @@ export function drawEyes(s: Stage, M: THREE.Matrix4, sc: number, o: { eye: Eye; 
 }
 
 /** Health bar height over the ground. */
-export function barTop(v: { kind: string }, scale: number): number {
-  return lookOf(v.kind).top ?? (unitDef(v.kind).category === 'hero' ? 1.75 : 1.6) * scale;
+export function barTop(v: { kind: string; look?: UnitLook }, scale: number): number {
+  return (v.look ?? lookOf(v.kind)).top ?? (unitDef(v.kind).category === 'hero' ? 1.75 : 1.6) * scale;
 }
 
 /** How each kind of body breaks apart: the rig shattered with a push (`ix`, `iz` sideways), dust and a sound. */
@@ -251,7 +260,7 @@ const DEATHS: Record<Death, (s: Stage, v: UnitView, ix: number, iz: number) => v
     const e = v.e;
     shatter(s, v, [ix, 0.8, iz], 0.9, v.hero ? 1.6 : 0.8);
     s.fx.dust(e.x, e.y + 0.1, e.z, { n: 3, size: 0.5, alpha: 0.35 });
-    s.fx.sound(v.team === 0 ? 'footmanDie' : 'boneRattle', e.x, e.z, 0.8, s.fx.rnd());
+    s.fx.sound(humanOf(v.look, v.team) === 'skel' ? 'boneRattle' : 'footmanDie', e.x, e.z, 0.8, s.fx.rnd());
   },
   fur(s, v, ix, iz) {
     const e = v.e;
@@ -280,5 +289,5 @@ function shatter(s: Stage, v: UnitView, impulse: number[], spread: number, life:
 /** A unit died, posed as last seen: it breaks apart, thrown backwards. */
 export function deathFx(s: Stage, v: UnitView, last: DrawUnit): void {
   const a = last.facing + Math.PI;
-  DEATHS[lookOf(v.kind).death ?? 'bones'](s, v, Math.sin(a) * 1.4, Math.cos(a) * 1.4);
+  DEATHS[v.look.death ?? 'bones'](s, v, Math.sin(a) * 1.4, Math.cos(a) * 1.4);
 }

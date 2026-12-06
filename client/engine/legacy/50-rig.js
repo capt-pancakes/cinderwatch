@@ -100,8 +100,8 @@ function humanKit(style, cap) {
 
 function initKits() {
   const iron = COL.iron, rust = mixC(COL.ironL, C(0x7a4a2a), .45);
-  KIT.skel = humanKit('skel', 96);
-  KIT.foot = humanKit('foot', 120);
+  KIT.skel = humanKit('skel', 200);
+  KIT.foot = humanKit('foot', 200);
   KIT.giant = humanKit('giant', 2);
   KIT.ogre = humanKit('ogre', 30);
   for (const k of ['uArm', 'lArm', 'uLeg', 'lLeg']) KIT.giant[k].mesh.castShadow = true;
