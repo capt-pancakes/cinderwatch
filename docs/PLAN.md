@@ -96,7 +96,13 @@ interface Bridge {
     vision.ts      fog of war per team (M4)
     victory.ts
   bots/
-    hero-bot.ts    lane, farm, retreat, fight decisions
+    index.ts       newBot, botCommands, the priority list (decide)
+    view.ts        what a bot sees, shared helpers
+    shop.ts        builds per hero, buyback, potions
+    fight.ts       fight sizing, target choice, kiting, harassment
+    spells.ts      when to cast each ability, one section per hero
+    lane.ts        last hits, pushing, positioning along the lane
+    boss.ts        helping a teammate with the boss
   test/            headless tests, run in Node by vitest
 
 /client            the frontend, mostly code moved from src/
@@ -279,7 +285,7 @@ Delivered as planned, with these differences:
 
 ### M4: Bots and the full map (large) — ready for playtesting
 Part 1, bots on the one-lane map, is done:
-- **Bots are backend players** (`sim/bots.ts`). Every few ticks a bot reads the state and decides; its decisions are ordinary commands that go through `applyCommand`, so a bot can do nothing a person couldn't, and matches with bots stay deterministic. Each bot has its own random numbers in `state.bots`.
+- **Bots are backend players** (`sim/bots/`; a new hero's bot is a `USES` entry per ability in `spells.ts` plus a build in `shop.ts`). Every few ticks a bot reads the state and decides; its decisions are ordinary commands that go through `applyCommand`, so a bot can do nothing a person couldn't, and matches with bots stay deterministic. Each bot has its own random numbers in `state.bots`.
 - **What a bot does**, in priority order:
   1. Goes home to heal when low.
   2. Fights an enemy hero when it expects to kill it before it dies. The estimate counts damage per second from both sides' heroes, ready spells, creeps and towers, and fountain healing.
