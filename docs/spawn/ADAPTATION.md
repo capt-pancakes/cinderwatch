@@ -439,6 +439,19 @@ Commanders no longer just buy the same waves. Each kind has its own kit of **ord
 
 back in its own seat, in control.
 
+### Playtest QoL after S7
+- **Heroes pass through their own creeps.** A hero and its side's lane mobs, summons and wards no longer push each other apart (`passThrough` in `sim/systems/physics.ts`). A hero walks through its own wave instead of shoving it about. Enemies still block.
+- **Melee crowds surround their target.** Closing in on a unit (not a structure), a melee attacker heads for a free spot on a ring round the target. It starts from the side it comes from and looks up to a quarter turn either way, instead of everyone heading for the target's middle and queueing behind each other.
+- **Tried and dropped:** steering round units standing still (fighting or holding). It measured slightly worse than without, so it isn't in.
+- **Measured** (`sim/crowds.test.ts`):
+  - Eight footmen are all in reach of a hero after 4.6 s (was 6.2).
+  - A hero crosses a brawl in a narrow lane in 7.9 s (was 8.9).
+  - When two waves meet, 8 of 10 creeps are fighting at once (was 6).
+  - A hero passes its own wave as fast as an empty lane.
+  - 80 bot matches show no regression: median 13.9 min, half in 10–15, no errors.
+- **No patrols on the map for now.** Playtesting found them dull, and they walked right up against the lanes. `twoLaneMap(seed, { patrols: true })` still makes them, and their tests use it. The forest grows back over their track. The Ironhide buff came only from patrols, so it isn't in play for now.
+- **Arrow keys pan the camera**, as the screen edge and a middle-drag do.
+
 ### Spawn skins and flair (looks only)
 Each side's foot soldiers are dressed by its Commander (`shared/data/flair.ts`). Nothing changes their stats.
 - **Skins:** the Commander's kind sets how its side's footmen look, timed waves included.

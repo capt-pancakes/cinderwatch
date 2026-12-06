@@ -413,7 +413,16 @@ window.addEventListener('blur', () => {
   cam.mx = cam.my = -1;
   cam.vx = cam.vz = 0;
 });
+/** Arrow keys held down: they pan the camera. */
+const arrows = new Set<string>();
+window.addEventListener('keyup', (ev) => arrows.delete(ev.key));
+window.addEventListener('blur', () => arrows.clear());
 window.addEventListener('keydown', (ev) => {
+  if (ev.key.startsWith('Arrow') && !(ev.target instanceof HTMLInputElement)) {
+    arrows.add(ev.key);
+    ev.preventDefault(); // no page scroll
+    return;
+  }
   const hero = myHero(), k = ev.key.toLowerCase();
   if (k === ' ') cam.follow = true;
   if (k === 'b' && !ev.repeat) hud.toggleShop();
@@ -480,6 +489,10 @@ function frame(now: number): void {
     ex = into(w - 1 - cam.mx) - into(cam.mx);
     ez = into(h - 1 - cam.my) - into(cam.my);
   }
+  // Arrow keys pan too, at full speed (and win over the edge).
+  const ax = (arrows.has('ArrowRight') ? 1 : 0) - (arrows.has('ArrowLeft') ? 1 : 0), az = (arrows.has('ArrowDown') ? 1 : 0) - (arrows.has('ArrowUp') ? 1 : 0);
+  if (ax) ex = ax;
+  if (az) ez = az;
   const speed = PAN_SPEED / world.zoom;
   cam.vx = damp(cam.vx, ex * speed, 10, dt);
   cam.vz = damp(cam.vz, ez * speed * 1.3, 10, dt);
@@ -565,7 +578,7 @@ function frame(now: number): void {
   }
   status.textContent =
     `${clock} · gold ${me?.gold ?? 0} · last hits ${me?.lastHits ?? 0}${score} · next wave in ${Math.ceil((nextWave - cur.tick) / TICK_RATE)} s${heroLine}${points}` +
-    `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · 1-6 items · B shop · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom · Middle-drag: pan`;
+    `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · 1-6 items · B shop · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom · Arrows or middle-drag: pan`;
 }
 // `#ff=seconds`: fast-forward the match before the first frame (local backend only), for screenshots.
 for (let i = Math.round(Number(hash.get('ff')) * TICK_RATE) || 0; i > 0; i--) bridge.advance(1 / TICK_RATE);

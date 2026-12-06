@@ -12,6 +12,7 @@ import type { Ctx } from '../world';
 import { seen } from '../vision';
 import { NEUTRAL } from '../../shared/protocol';
 import { clearPath, facingTo, moveToward, turnToward } from './movement';
+import { forNear } from '../spatial';
 
 /** Must face within this angle of the target to start an attack. */
 const ATTACK_ARC = 0.35;
@@ -193,6 +194,39 @@ function walkLane(ctx: Ctx, u: Unit, o: Extract<Order, { t: 'lane' }>): void {
   moveToward(ctx, u, p.x, p.z, LANE);
 }
 
+/** Melee attackers pick their spot round a target only this close to it; further off they just head for it. */
+const SURROUND = 4;
+
+/**
+ * Where a melee unit should stand to hit `t`: on a ring round it at reach,
+ * starting from the side it is coming from and turning either way (nearer
+ * first, as far as a quarter turn) to the first spot no other unit of its
+ * side already stands in. Null when it is still far off, or no spot is free.
+ * (Not for structures: big enough to stand round without help.)
+ */
+function meleeSpot(ctx: Ctx, u: Unit, t: Unit, range: number): { x: number; z: number } | null {
+  const ru = unitDef(u.kind).radius, rt = unitDef(t.kind).radius;
+  const dx = u.x - t.x, dz = u.z - t.z, d = Math.hypot(dx, dz);
+  if (d > rt + ru + SURROUND || d < 1e-6) return null;
+  const R = rt + ru + range * 0.5, a0 = Math.atan2(dx, dz), step = 2 * Math.asin(Math.min(1, (ru + 0.04) / R));
+  const taken = (x: number, z: number): boolean => {
+    let hit = false;
+    forNear(ctx.index, x, z, ru + 2, (o) => {
+      if (hit || o === u || o.dead || o.team !== u.team || o === t) return;
+      if (Math.hypot(o.x - x, o.z - z) < ru + unitDef(o.kind).radius - 0.02) hit = true;
+    });
+    return hit;
+  };
+  // The near half of the ring only: never a long walk round to the far side.
+  for (let k = 0; k * step <= Math.PI / 2; k++) {
+    for (const sgn of k === 0 ? [1] : [1, -1]) {
+      const a = a0 + sgn * k * step, x = t.x + Math.sin(a) * R, z = t.z + Math.cos(a) * R;
+      if (!taken(x, z)) return { x, z };
+    }
+  }
+  return null;
+}
+
 /**
  * Close in on and attack `t`. Returns whether the unit is fighting it this tick.
  * `ordered`: the player chose this target (not an auto-attack). Only that draws creep aggro.
@@ -205,7 +239,9 @@ function engage(ctx: Ctx, u: Unit, atk: AttackDef, t: Unit, mayChase: boolean, o
   }
   if (edgeDist(u, t) > atk.range) {
     if (!mayChase) return false;
-    moveToward(ctx, u, t.x, t.z, CHASE);
+    // Melee, closing in: make for a free spot round the target rather than its middle, so a crowd surrounds it instead of queueing.
+    const spot = atk.range < 1.5 && unitDef(t.kind).category !== 'structure' ? meleeSpot(ctx, u, t, atk.range) : null;
+    moveToward(ctx, u, spot?.x ?? t.x, spot?.z ?? t.z, CHASE);
     return false; // chasing, not swinging: a backswing in progress is dropped
   }
   clearPath(u);

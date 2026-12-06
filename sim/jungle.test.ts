@@ -13,7 +13,8 @@ import { computeInvulnerable, dealDamage } from './units';
 import { computeVision } from './vision';
 import { buildWorld, type Ctx } from './world';
 
-const map = twoLaneMap(3);
+// With the patrols (off on the default map for now): their tests stay.
+const map = twoLaneMap(3, { patrols: true });
 const S = (sim: Sim) => sim.state as State;
 const camps = map.camps!;
 const idx = (f: (c: CampSpec) => boolean) => camps.findIndex(f);
@@ -45,7 +46,7 @@ const buffKeys = (u: Unit) => u.buffs.map((b) => b.key).filter((k) => k === 'mig
 describe('S4 map', () => {
   it('has two static camps a side (one nearer home), a patrol a side, each with a fixed buff', () => {
     for (const seed of [1, 2, 3]) {
-      const cs = twoLaneMap(seed).camps!;
+      const cs = twoLaneMap(seed, { patrols: true }).camps!;
       expect(cs.filter((c) => c.size === 'small' || c.size === 'medium')).toHaveLength(4);
       expect(cs.filter((c) => c.size === 'patrol')).toHaveLength(2);
       for (const c of cs) if (c.size !== 'boss') expect(c.buff).toBeDefined();

@@ -16,6 +16,17 @@ function give(ctx: Ctx, u: Unit): number {
   return 0.4;
 }
 
+/**
+ * Pairs that don't push each other: a hero and its own side's creeps (lane
+ * mobs, summons, wards). A hero walks through its own wave instead of
+ * shoving it about; enemies still block it.
+ */
+export function passThrough(a: Unit, b: Unit): boolean {
+  if (a.team !== b.team) return false;
+  const ca = unitDef(a.kind).category, cb = unitDef(b.kind).category;
+  return (ca === 'hero' && cb === 'creep') || (ca === 'creep' && cb === 'hero');
+}
+
 /** The largest unit radius, so neighbour searches reach far enough. */
 const MAX_RADIUS = 2;
 
@@ -27,7 +38,7 @@ export function separate(ctx: Ctx): void {
     const ra = unitDef(a.kind).radius;
     forNear(idx, a.x, a.z, ra + MAX_RADIUS, (b) => {
       // Each pair once, lower id first, in a fixed order.
-      if (b.dead || b.id <= a.id) return;
+      if (b.dead || b.id <= a.id || passThrough(a, b)) return;
       const min = ra + unitDef(b.kind).radius;
       let dx = b.x - a.x, dz = b.z - a.z;
       const d2 = dx * dx + dz * dz;

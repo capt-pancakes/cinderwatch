@@ -48,7 +48,16 @@ const BASE_CLEAR = 9;
 /** Camps keep this far from the lanes. */
 const CAMP_LANE = 6;
 
-export function twoLaneMap(seed: number): MapSpec {
+export interface TwoLaneOptions {
+  /**
+   * The jungle patrols: a pair of golems a side walking a loop through the
+   * jungle, near both lanes (S4). Off for now (playtesting found them dull,
+   * and too close to the lanes); the code stays, for tests and a later return.
+   */
+  patrols?: boolean;
+}
+
+export function twoLaneMap(seed: number, o: TwoLaneOptions = {}): MapSpec {
   const rng = rngCreate(seed * 7919 + 41);
   const lane0 = forkedLane(rng);
   const lane1 = lane0.map(mirror).reverse();
@@ -73,7 +82,7 @@ export function twoLaneMap(seed: number): MapSpec {
   const patrol = (route: P2[]): CampSpec => ({ x: route.reduce((a, p) => a + p[0], 0) / route.length, z: route.reduce((a, p) => a + p[1], 0) / route.length, size: 'patrol', buff: 'ironhide', path: flat(route) });
   const camps: CampSpec[] = [
     ...camps0, ...camps0.map((c) => ({ ...c, x: -c.x, z: -c.z })), { x: pit[0], z: pit[1], size: 'boss' },
-    patrol(route0), patrol(route0.map(mirror)),
+    ...(o.patrols ? [patrol(route0), patrol(route0.map(mirror))] : []),
   ];
   // Heroes spawn, heal and command from behind the core, away from the lanes: attackers at the core
   // don't fight on top of the spawn and its healing pool.
@@ -86,7 +95,7 @@ export function twoLaneMap(seed: number): MapSpec {
     h: SIZE,
     cell: 0.5,
     obstacles: [],
-    blockers: makeForest(rng, seed, lanes, river, camps0, pit, route0),
+    blockers: makeForest(rng, seed, lanes, river, camps0, pit, o.patrols ? route0 : []),
     lanes: lanes.map((l) => ({ pts: flat(l) })),
     structures,
     spawns: [
@@ -170,7 +179,7 @@ function patrolRoute(rng: RngState): P2[] {
  */
 function makeForest(rng: RngState, seed: number, lanes: P2[][], river: P2[], camps: readonly { x: number; z: number }[], pit: P2, route: readonly P2[]): Circle[] {
   const trails: [P2, P2][] = [];
-  // The patrol's beaten track, all the way round.
+  // The patrol's beaten track, all the way round (when there are patrols).
   for (let k = 0; k < route.length; k++) trails.push([route[k]!, route[(k + 1) % route.length]!]);
   for (const c of camps) {
     for (const l of lanes) trails.push([[c.x, c.z], l[polyNearest(l, c.x, c.z).i]!]);
