@@ -14,6 +14,9 @@
 //   jotunsFrost  the boss's reward: more damage, armor and regen (RULES.bossReward)
 //   bulwark  `value` more armor (Bulwark Aura, refreshed while in range)
 //   fortified  a Bastion's mobs: `value` more armor, for life
+//   shoulder / stance / thickSkin  the Vanguard's charge, stance and passive
+//   mending / lashed / blight / lightfoot  Commander spells: heal over time, slower attacks, poison, a light step
+//   focus  Vault's empowered next shot
 //   might / fleet / ironhide  camp buffs: `value` more attack damage (a fraction) / move speed (a fraction) / armor
 //   burn     takes `value` magic damage per second
 //   rot      takes Grave Rot damage: `value` stacks at its ability `level` (see passives.ts)
@@ -28,6 +31,7 @@
 
 import { ABILITIES, atLevel, type AbilityDef } from '../shared/data/abilities';
 import { RULES } from '../shared/data/rules';
+import { unitDef } from '../shared/data/units';
 import { isBlocked } from '../shared/map/grid';
 import { TICK_RATE, type DamageKind } from '../shared/protocol';
 import { enemiesNear } from './spatial';
@@ -64,7 +68,7 @@ export interface IncomingHit {
  * move speed, and only the strongest of each counts; the rest add up.
  */
 /** Stats buffs change. `damagePct`: attack damage, as a fraction more (summed). */
-export type BuffStat = 'armor' | 'damage' | 'damagePct' | 'regen' | 'attackSpeed' | 'slow' | 'haste';
+export type BuffStat = 'armor' | 'damage' | 'damagePct' | 'hpPct' | 'regen' | 'attackSpeed' | 'slow' | 'haste';
 
 export interface BuffDef {
   /** A fresh application replaces the value (and direction) outright, rather than keeping the stronger. */
@@ -160,6 +164,51 @@ export const BUFFS = {
     },
   },
   reaping: {},
+  // -------------------------------------------------------------- S5 kits
+  /** Shoulder Charge: dashing; the first enemy it meets takes the blow and is slowed, and the dash ends there. */
+  shoulder: {
+    replace: true,
+    disables: true,
+    onTick(ctx, u, b, env) {
+      slide(ctx, u, b);
+      const def = ABILITIES.shoulderCharge;
+      for (const o of enemiesNear(ctx.index, u.team, u.x, u.z, (def.radius ?? 0.6) + unitDef(u.kind).radius)) {
+        env.dealDamage(ctx, u, o, v(def, 'damage', b.level), 'magic');
+        addBuff(ctx, o, { key: 'slow', src: u, duration: v(def, 'slowTime', b.level), value: v(def, 'slow', b.level) });
+        ctx.events.push({ t: 'impact', src: u.id, ability: 'shoulderCharge', x: o.x, z: o.z, ids: [o.id] });
+        b.hit.push(o.id);
+        b.until = ctx.state.tick; // stopped by the blow
+        break;
+      }
+    },
+  },
+  /** Bulwark Stance: rooted and braced (no moving, no attacking), taking `value` less damage. Any order ends it. */
+  stance: {
+    disables: true,
+    onDamage(_ctx, _dst, b, hit) {
+      hit.amount *= 1 - b.value;
+    },
+  },
+  /** Thick Skin: `value` more maximum health (a fraction). */
+  thickSkin: { stats: { hpPct: (b) => b.value } },
+  /** Mending Rain: heals `value` a second. */
+  mending: {
+    onTick(ctx, u, b, env) {
+      u.hp = Math.min(env.maxHp(u), u.hp + b.value * ctx.dt);
+    },
+  },
+  /** Static Lash: attacks `value` slower. */
+  lashed: { stats: { attackSpeed: (b) => -b.value } },
+  /** Blighted Ground: `value` magic damage a second. */
+  blight: {
+    onTick(ctx, u, b, env) {
+      env.dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * ctx.dt, 'magic', true);
+    },
+  },
+  /** Vault's empowered shot: the next attack deals `value` more (taken off as it goes: see runAttack). */
+  focus: {},
+  /** Light on Foot: a Skirmisher's light step. */
+  lightfoot: { stats: { haste: (b) => b.value } },
 } satisfies Record<string, BuffDef>;
 
 /** The definition of a buff key, or undefined for a key nothing defines. */
@@ -169,7 +218,7 @@ export const buffDef = (key: string): BuffDef | undefined => (BUFFS as Record<st
 export const DAMAGE_BUFFS = Object.entries(BUFFS as Record<string, BuffDef>).filter(([, d]) => d.onDamage);
 
 /** For each stat, the buffs that change it, in BUFFS order: stats.ts adds them up. */
-export const STAT_BUFFS: Record<BuffStat, [string, (b: Buff) => number][]> = { armor: [], damage: [], damagePct: [], regen: [], attackSpeed: [], slow: [], haste: [] };
+export const STAT_BUFFS: Record<BuffStat, [string, (b: Buff) => number][]> = { armor: [], damage: [], damagePct: [], hpPct: [], regen: [], attackSpeed: [], slow: [], haste: [] };
 for (const [key, d] of Object.entries(BUFFS as Record<string, BuffDef>)) {
   for (const [stat, f] of Object.entries(d.stats ?? {})) STAT_BUFFS[stat as BuffStat].push([key, f]);
 }

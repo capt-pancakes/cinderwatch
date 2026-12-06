@@ -51,16 +51,25 @@ export const RULES = {
    * player must wait `cooldown` seconds to do it again.
    */
   buyback: { base: 100, perLevel: 25, perMinute: 10, cooldown: 240 },
-  /** Seconds a dead hero waits before reappearing at its base, plus `respawnPerLevel` for each hero level. */
-  respawn: 6,
-  respawnPerLevel: 3,
+  /** Seconds a dead hero waits before reappearing at its base, plus `respawnPerLevel` for each hero level (spec 12.3: 8 + 2 x level). */
+  respawn: 8,
+  respawnPerLevel: 2,
   /**
    * Total experience needed to reach each level: XP_TABLE[n] is level n + 1.
-   * A hero gets experience for enemies that die within `xpRange`, split
-   * between the heroes there.
+   * Spec 11.6's thresholds to its cap of 8 (120, 280, ... 1680: each step 40
+   * more than the last), carried on the same way to our 12.
    */
-  xpTable: [0, 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400, 6500, 7700],
-  xpRange: 10,
+  xpTable: [0, 120, 280, 480, 720, 1000, 1320, 1680, 2080, 2520, 3000, 3520],
+  /**
+   * Where experience comes from (spec 11.6). A mob: `mobLastHit` to the hero
+   * that lands the killing blow (a summon's, its owner's hero). An enemy
+   * hero: `fighterKill` or `commanderKill`, split between the killing side's
+   * heroes within `xpRange` (the spec's 12, x0.62). A camp or patrol cleared:
+   * `camp` to the hero that landed the last blow. The boss: `boss`, split
+   * like a hero kill. Nothing else gives any.
+   */
+  xp: { mobLastHit: 12, fighterKill: 60, commanderKill: 90, camp: 25, boss: 150 },
+  xpRange: 7.4,
   /** Ultimates can be learned at these hero levels, one level each. */
   ultLevels: [6, 9, 12],
   /**

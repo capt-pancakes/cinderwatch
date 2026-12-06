@@ -30,3 +30,11 @@ export function killIncome(state: State, killerTeam: number, dead: Unit): void {
   if (def.category === 'creep') toChest(state, killerTeam, C.killGold.mob);
   else if (def.category === 'hero') toChest(state, killerTeam, def.hero?.role === 'commander' ? C.killGold.commander : C.killGold.fighter);
 }
+
+/** The hero a blow counts for: the attacker if it is a hero, else its player's hero (a summon's). */
+export function heroOf(state: State, attacker: Unit | undefined): Unit | undefined {
+  if (!attacker) return undefined;
+  if (unitDef(attacker.kind).category === 'hero') return attacker;
+  const p = attacker.owner === null ? undefined : state.players.find((q) => q.id === attacker.owner);
+  return p?.hero == null ? undefined : state.units.find((u) => u.id === p.hero && !u.dead);
+}

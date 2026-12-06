@@ -1,6 +1,7 @@
 // Each unit's turn: pick up fights, carry out its current order, and run the attack cycle.
 
 import { unitDef, type AttackDef } from '../../shared/data/units';
+import { removeBuff } from '../buffs';
 import { ATK_BACKSWING, ATK_NONE, ATK_WINDUP, type Order, type Unit } from '../state';
 import { castAim, castPoint, fireCast } from '../abilities';
 import { attackLanded, attackLaunched } from '../passives';
@@ -231,7 +232,14 @@ function runAttack(ctx: Ctx, u: Unit, a: AttackDef): void {
   // The windup is over: the blow lands or the projectile flies.
   const t = findLive(ctx.state, u.atkTarget);
   if (t && edgeDist(u, t) <= a.range + RANGE_GRACE) {
-    const dmg = attackDamage(u, t), reap = attackLaunched(ctx, u);
+    let dmg = attackDamage(u, t);
+    const reap = attackLaunched(ctx, u);
+    // Vault's empowered shot rides on the next attack, and is used up by it.
+    const focus = u.buffs.find((b) => b.key === 'focus');
+    if (focus) {
+      dmg *= 1 + focus.value;
+      removeBuff(ctx, u, 'focus');
+    }
     if (a.projectileSpeed) {
       const id = ctx.state.nextId++;
       ctx.state.projectiles.push({ id, src: u.id, team: u.team, owner: u.owner, target: t.id, x: u.x, z: u.z, tx: t.x, tz: t.z, speed: a.projectileSpeed, damage: dmg, kind: a.kind, ...(reap ? { reap } : {}) });

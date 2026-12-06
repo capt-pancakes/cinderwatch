@@ -31,7 +31,8 @@ const grown = (u: Unit, base: number, per: number): number => base + per * Math.
 
 export function maxHp(u: Unit): number {
   const def = unitDef(u.kind);
-  return def.hero ? grown(u, def.hp, def.hero.growth.hp) + (u.gear?.hp ?? 0) : (def.hpByTier?.[u.tier - 1] ?? def.hp) * u.power * (u.hpMul ?? 1);
+  if (def.hero) return (grown(u, def.hp, def.hero.growth.hp) + (u.gear?.hp ?? 0)) * (1 + plusBuffs(u, 'hpPct', 0));
+  return (def.hpByTier?.[u.tier - 1] ?? def.hp) * u.power * (u.hpMul ?? 1);
 }
 
 export function maxMana(u: Unit): number {

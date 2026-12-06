@@ -21,6 +21,8 @@ export interface AbilityDef {
   targeting: Targeting;
   /** Ultimates are learned at hero levels 6, 9 and 12. */
   ult?: boolean;
+  /** Innate passives (spec "innate"): on from the start, at their one level, never learned. */
+  innate?: boolean;
   /** How far away a target or point may be (centre to edge for units, centre to point for points). */
   range: number;
   /** Area of effect, for indicators. For a `line`, its half-width. */
@@ -96,17 +98,18 @@ export const ABILITIES = {
   },
 
   // ---------------------------------------------------------------- Ranger
+  // The Ranger plays the spec's Longshot (11.5): its Piercing Shot is the spec's, and Vault carries Disengage's empowered shot.
   piercingShot: {
-    name: 'Piercing Shot', targeting: 'point', direction: true, line: true, range: 10, radius: 0.7, castPoint: 0.3,
-    cooldown: [12, 11, 10, 9], mana: [80, 90, 100, 110],
-    values: { damage: [75, 115, 155, 195] },
-    text: 'Looses an arrow that flies {range} units, hitting every enemy in its path for {damage} damage.',
+    name: 'Piercing Shot', targeting: 'point', direction: true, line: true, range: 5.9, radius: 0.6, castPoint: 0.25,
+    cooldown: [6, 4.5, 3], mana: [35, 35, 35],
+    values: { damage: [62, 62, 62], targets: [3, 3, 3] },
+    text: 'Looses an arrow down a line, hitting the first {targets} enemies in its path for {damage} damage each.',
   },
   vault: {
     name: 'Vault', targeting: 'point', direction: true, range: 5, castPoint: 0.05,
     cooldown: [16, 14, 12, 10], mana: [50, 50, 50, 50],
-    values: { haste: [0.25, 0.3, 0.35, 0.4], hasteTime: [2.5, 2.5, 2.5, 2.5] },
-    text: 'Leaps up to 5 units, then runs {haste} faster for {hasteTime} s.',
+    values: { haste: [0.25, 0.3, 0.35, 0.4], hasteTime: [2.5, 2.5, 2.5, 2.5], empower: [0.5, 0.5, 0.5, 0.5], empowerTime: [2, 2, 2, 2] },
+    text: 'Leaps up to 5 units and runs {haste} faster for {hasteTime} s; the next attack within {empowerTime} s deals {empower} more damage.',
   },
   quickdraw: {
     name: 'Quickdraw', targeting: 'passive', range: 0, castPoint: 0,
@@ -145,6 +148,64 @@ export const ABILITIES = {
     cooldown: [80, 70, 60], mana: [150, 175, 200],
     values: { duration: [3, 4, 5] },
     text: 'Wraps you and your allies nearby in grave-cloth. For {duration} s, nothing can bring them below 1 health.',
+  },
+
+  // ---------------------------------------------------------------- Vanguard (spec 11.5, converted: distances x0.62, damage x0.65)
+  shoulderCharge: {
+    name: 'Shoulder Charge', targeting: 'point', direction: true, line: true, range: 2.8, radius: 0.6, castPoint: 0.1,
+    cooldown: [9, 7, 5], mana: [40, 40, 40],
+    values: { damage: [72, 72, 72], slow: [0.3, 0.3, 0.3], slowTime: [1.5, 1.5, 1.5], speed: [14, 14, 14] },
+    text: 'Dashes up to 2.8 units, slamming the first enemy in the way for {damage} damage and slowing it by {slow} for {slowTime} s.',
+  },
+  bulwarkStance: {
+    name: 'Bulwark Stance', targeting: 'none', range: 0, castPoint: 0,
+    cooldown: [14, 11, 8], mana: [50, 50, 50],
+    values: { reduction: [0.4, 0.4, 0.4], duration: [2, 2, 2] },
+    text: 'Plants its feet for up to {duration} s: it takes {reduction} less damage, but can neither move nor attack. Any order ends it.',
+  },
+  thickSkin: {
+    name: 'Thick Skin', targeting: 'passive', innate: true, range: 0, castPoint: 0,
+    cooldown: [0], mana: [0],
+    values: { perTower: [0.08], cap: [0.32] },
+    text: 'Its maximum health grows by {perTower} for each enemy tower its side has destroyed, up to {cap}.',
+  },
+
+  // ---------------------------------------------------------------- Commanders (spec 11.4, converted)
+  chillingGround: {
+    name: 'Chilling Ground', targeting: 'point', range: 6, radius: 2.5, castPoint: 0.25,
+    cooldown: [12, 9, 6], mana: [45, 45, 45],
+    values: { slow: [0.35, 0.35, 0.35], duration: [3, 3, 3] },
+    text: 'Frost spreads over the ground: enemies there are slowed by {slow} for {duration} s.',
+  },
+  mendingRain: {
+    name: 'Mending Rain', targeting: 'point', range: 6, radius: 2.5, castPoint: 0.25,
+    cooldown: [16, 13, 10], mana: [55, 55, 55],
+    values: { heal: [16, 16, 16], duration: [5, 5, 5] },
+    text: 'A healing rain: allies there, heroes and mobs, heal {heal} health a second for {duration} s.',
+  },
+  fortifiedWaves: {
+    name: 'Fortified Waves', targeting: 'passive', innate: true, range: 0, castPoint: 0,
+    cooldown: [0], mana: [0],
+    values: { armor: [1.7] },
+    text: 'Every mob it sends has {armor} more armor (about a tenth less damage taken).',
+  },
+  staticLash: {
+    name: 'Static Lash', targeting: 'unit', range: 4.3, castPoint: 0.2,
+    cooldown: [8, 6, 4], mana: [35, 35, 35],
+    values: { damage: [45, 45, 45], attackSlow: [0.25, 0.25, 0.25], duration: [2.5, 2.5, 2.5] },
+    text: 'A bolt for {damage} damage that slows its target\'s attacks by {attackSlow} for {duration} s.',
+  },
+  blightedGround: {
+    name: 'Blighted Ground', targeting: 'point', range: 6, radius: 2.2, castPoint: 0.25,
+    cooldown: [15, 12, 9], mana: [50, 50, 50],
+    values: { dps: [16, 16, 16], duration: [5, 5, 5] },
+    text: 'Poisons enemies there for {dps} damage a second for {duration} s. Casting again refreshes it; it does not stack.',
+  },
+  lightOnFoot: {
+    name: 'Light on Foot', targeting: 'passive', innate: true, range: 0, castPoint: 0,
+    cooldown: [0], mana: [0],
+    values: { haste: [0.08], beaconCdr: [1] },
+    text: 'Moves {haste} faster, and every camp or patrol its side clears takes {beaconCdr} s off the beacon.',
   },
 } as const satisfies Record<string, AbilityDef>;
 

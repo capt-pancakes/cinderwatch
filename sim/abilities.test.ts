@@ -41,17 +41,17 @@ describe('levels and experience', () => {
     expect([5, 6, 9, 12].map((l) => abilityLevelCap(l, true))).toEqual([0, 1, 2, 3]);
   });
 
-  it('a hero gains experience from enemies dying near it, and grows with its level', () => {
+  it('a hero gains experience for its last hits (spec: 12 a mob), and grows with its level', () => {
     const sim = arena('warden', foe(-24, 0));
     const hp1 = maxHp(unit(sim, 1)!);
     S(sim).units[1]!.hp = 1;
     run(sim, 60, [{ t: 'attack', unit: 1, target: 2 }]);
-    expect(player(sim).xp).toBe(unitDef('guard').xp);
+    expect(player(sim).xp).toBe(RULES.xp.mobLastHit);
 
     // Enough for level 3 in one go: two more points, and the health that comes with the levels.
     const f = arena('warden', foe(-24, 0));
     S(f).units[1]!.hp = 1;
-    player(f).xp = RULES.xpTable[2]! - unitDef('guard').xp;
+    player(f).xp = RULES.xpTable[2]! - RULES.xp.mobLastHit;
     const ev = run(f, 60, [{ t: 'attack', unit: 1, target: 2 }]);
     expect(of(ev, 'level')).toEqual([{ t: 'level', id: 1, level: 3 }]);
     expect(player(f).points).toBe(3);
@@ -273,16 +273,16 @@ describe('casting mid-fight', () => {
 });
 
 describe('the Ranger', () => {
-  it('Piercing Shot goes off at once at any range, and hits everything along its line', () => {
-    // Two in the line (one far beyond where a point spell would reach), one off to the side.
-    const sim = arena('ranger', foe(-20, 0.3), foe(-16.5, -0.4), foe(-20, 3));
+  it('Piercing Shot goes off at once at any range, and hits the first three along its line (spec Longshot)', () => {
+    // Four in the line, one off to the side.
+    const sim = arena('ranger', foe(-22.5, 0.3), foe(-21, -0.4), foe(-20, 0.2), foe(-19.5, -0.2), foe(-21, 3));
     learn(sim, 1);
     const ev = run(sim, ticks(0.5), [{ t: 'cast', unit: 1, slot: 0, x: 20, z: 0 }]);
     const shot = of(ev, 'impact').find((e) => e.ability === 'piercingShot')!;
-    expect(shot.ids).toEqual([2, 3]);
+    expect(shot.ids).toEqual([2, 3, 4]);
     expect(Math.hypot(shot.x - unit(sim, 1)!.x, shot.z)).toBeCloseTo(ABILITIES.piercingShot.range, 0);
-    expect(unit(sim, 4)!.hp).toBe(maxHp(unit(sim, 4)!));
-    expect(unit(sim, 2)!.hp).toBeLessThan(maxHp(unit(sim, 2)!) - 70);
+    for (const id of [5, 6]) expect(unit(sim, id)!.hp).toBe(maxHp(unit(sim, id)!));
+    expect(unit(sim, 2)!.hp).toBeLessThan(maxHp(unit(sim, 2)!) - 40);
   });
 
   it('Vault leaps toward the spot (no further than its range) and leaves the Ranger faster', () => {

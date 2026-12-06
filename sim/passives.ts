@@ -7,6 +7,7 @@ import { ABILITIES, atLevel, type AbilityDef } from '../shared/data/abilities';
 import { unitDef } from '../shared/data/units';
 import { TICK_RATE } from '../shared/protocol';
 import { heroPlayer } from './abilities';
+import { maxHp } from './stats';
 import { addBuff, removeBuff } from './buffs';
 import { forNear } from './spatial';
 import { findLive, type Unit } from './state';
@@ -43,6 +44,33 @@ export const PASSIVES: Partial<Record<keyof typeof ABILITIES, PassiveHooks>> = {
         if (Math.hypot(o.x - u.x, o.z - u.z) > r) return;
         addBuff(ctx, o, { key: 'bulwark', src: u, duration: 0.5, value: armor });
       });
+    },
+  },
+
+  /**
+   * The Vanguard's maximum health grows with each enemy tower its side has
+   * brought down (it keeps the same fraction of its health as it grows).
+   */
+  thickSkin: {
+    aura(ctx, u, lvl) {
+      const def = ABILITIES.thickSkin;
+      const enemyTowers = ctx.state.map.structures.filter((s) => s.kind === 'tower' && s.team !== u.team).length;
+      const standing = ctx.state.units.filter((o) => !o.dead && o.kind === 'tower' && o.team !== u.team).length;
+      const value = Math.min(v(def, 'cap', lvl), v(def, 'perTower', lvl) * (enemyTowers - standing));
+      const had = u.buffs.find((b) => b.key === 'thickSkin')?.value ?? 0;
+      if (value <= 0 && had <= 0) return;
+      const before = maxHp(u);
+      addBuff(ctx, u, { key: 'thickSkin', src: u, duration: 0.5, value });
+      const b = u.buffs.find((x) => x.key === 'thickSkin');
+      if (b) b.value = value;
+      u.hp *= maxHp(u) / before;
+    },
+  },
+
+  /** A Skirmisher moves a little faster (and its beacon cools quicker as its side clears camps: camps.ts). */
+  lightOnFoot: {
+    aura(ctx, u, lvl) {
+      addBuff(ctx, u, { key: 'lightfoot', src: u, duration: 0.5, value: v(ABILITIES.lightOnFoot, 'haste', lvl) });
     },
   },
 

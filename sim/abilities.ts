@@ -5,7 +5,7 @@
 import { abilityDef, atLevel, maxAbilityLevel, targetsUnit, type ABILITIES, type AbilityDef } from '../shared/data/abilities';
 import { abilityLevelCap } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
-import { TICK_RATE, type AbilityState, type PlayerState } from '../shared/protocol';
+import { NEUTRAL, TICK_RATE, type AbilityState, type PlayerState } from '../shared/protocol';
 import { rngRange } from '../shared/rng';
 import { addBuff, knock } from './buffs';
 import { manaRegen, maxHp, maxMana } from './stats';
@@ -25,7 +25,8 @@ export function heroPlayer(ctx: Ctx, u: Unit): PlayerState | undefined {
 }
 
 export function freshAbilities(heroKind: string): AbilityState[] {
-  return (unitDef(heroKind).hero?.abilities ?? []).map((key) => ({ key, level: 0, cd: 0 }));
+  // Innate passives are on from the start (spec "innate"); everything else is learned.
+  return (unitDef(heroKind).hero?.abilities ?? []).map((key) => ({ key, level: abilityDef(key).innate ? 1 : 0, cd: 0 }));
 }
 
 /** Why `slot` can't be levelled now, or null if it can. */
@@ -34,6 +35,7 @@ export function canLevel(p: PlayerState, slot: number): string | null {
   if (!a) return `no ability in slot ${slot}`;
   if (p.points <= 0) return 'no skill points';
   const def = abilityDef(a.key);
+  if (def.innate) return `${def.name} is innate: there is nothing to learn`;
   if (a.level >= maxAbilityLevel(def)) return `${def.name} is at its highest level`;
   if (a.level >= abilityLevelCap(p.level, !!def.ult)) return `${def.name} needs a higher hero level`;
   return null;
@@ -199,6 +201,9 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
       return Math.abs((o.x - u.x) * d.z - (o.z - u.z) * d.x) <= w + unitDef(o.kind).radius;
     });
     u.facing = Math.atan2(d.x, d.z);
+    // The first few along the line (spec: it pierces up to 3).
+    hit.sort((a, b) => (a.x - u.x) * d.x + (a.z - u.z) * d.z - ((b.x - u.x) * d.x + (b.z - u.z) * d.z));
+    hit.splice(def.values['targets'] ? v(def, 'targets', lvl) : hit.length);
     ctx.events.push({ t: 'impact', src: u.id, ability: 'piercingShot', x: ex, z: ez, ids: hit.map((o) => o.id) });
     for (const o of hit) dealDamage(ctx, u, o, v(def, 'damage', lvl), 'magic');
   },
@@ -208,10 +213,60 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
     u.facing = Math.atan2(d.x, d.z);
     addBuff(ctx, u, { key: 'dash', src: u, duration: T, vx: (d.x * dist) / T, vz: (d.z * dist) / T });
     addBuff(ctx, u, { key: 'haste', src: u, duration: T + v(def, 'hasteTime', lvl), value: v(def, 'haste', lvl) });
+    // Disengage (the spec's Longshot): the next attack soon after lands harder (see runAttack).
+    addBuff(ctx, u, { key: 'focus', src: u, duration: T + v(def, 'empowerTime', lvl), value: v(def, 'empower', lvl) });
   },
 
   quickdraw() {
     // Passive: see PASSIVES in passives.ts.
+  },
+
+  // -------------------------------------------------------------- Vanguard
+  shoulderCharge(ctx, u, lvl, def, x, z) {
+    const d = toward(u, x, z), dist = Math.max(0.8, Math.min(def.range, Math.hypot(x - u.x, z - u.z))), speed = v(def, 'speed', lvl);
+    u.facing = Math.atan2(d.x, d.z);
+    addBuff(ctx, u, { key: 'shoulder', src: u, duration: dist / speed, vx: d.x * speed, vz: d.z * speed, level: lvl });
+  },
+
+  bulwarkStance(ctx, u, lvl, def) {
+    addBuff(ctx, u, { key: 'stance', src: u, duration: v(def, 'duration', lvl), value: v(def, 'reduction', lvl) });
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'bulwarkStance', x: u.x, z: u.z });
+  },
+
+  thickSkin() {
+    // Passive: see PASSIVES in passives.ts.
+  },
+
+  // ------------------------------------------------------------ Commanders
+  chillingGround(ctx, u, lvl, def, x, z) {
+    const ids = area(ctx, u, x, z, def.radius ?? 0, 'enemy', (o) => addBuff(ctx, o, { key: 'slow', src: u, duration: v(def, 'duration', lvl), value: v(def, 'slow', lvl) }));
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'chillingGround', x, z, ids });
+  },
+
+  mendingRain(ctx, u, lvl, def, x, z) {
+    const ids = area(ctx, u, x, z, def.radius ?? 0, 'ally', (o) => addBuff(ctx, o, { key: 'mending', src: u, duration: v(def, 'duration', lvl), value: v(def, 'heal', lvl) }));
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'mendingRain', x, z, ids });
+  },
+
+  fortifiedWaves() {
+    // Innate: a Bastion's mobs are Fortified (waves.ts, commander.ts).
+  },
+
+  staticLash(ctx, u, lvl, def, _x, _z, t) {
+    if (!t) return;
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'staticLash', x: t.x, z: t.z, ids: [t.id] });
+    dealDamage(ctx, u, t, v(def, 'damage', lvl), 'magic');
+    addBuff(ctx, t, { key: 'lashed', src: u, duration: v(def, 'duration', lvl), value: v(def, 'attackSlow', lvl) });
+  },
+
+  blightedGround(ctx, u, lvl, def, x, z) {
+    // A poison per victim; casting again refreshes it rather than adding another (addBuff keeps one of a kind).
+    const ids = area(ctx, u, x, z, def.radius ?? 0, 'enemy', (o) => addBuff(ctx, o, { key: 'blight', src: u, duration: v(def, 'duration', lvl), value: v(def, 'dps', lvl) }));
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'blightedGround', x, z, ids });
+  },
+
+  lightOnFoot() {
+    // Passive: see PASSIVES in passives.ts (and camps.ts for the beacon).
   },
 
   soulDrain(ctx, u, lvl, def, _x, _z, t) {
@@ -288,6 +343,22 @@ export function landEffects(ctx: Ctx): void {
       }
     }
   }
+}
+
+/**
+ * Every non-structure unit of one side (`enemy` of the caster's, or `ally`:
+ * its own) within `r` of (x, z): call `fn` on each; returns their ids.
+ */
+function area(ctx: Ctx, u: Unit, x: number, z: number, r: number, side: 'enemy' | 'ally', fn: (o: Unit) => void): number[] {
+  const ids: number[] = [];
+  forNear(ctx.index, x, z, r + 3, (o) => {
+    if (o.dead || unitDef(o.kind).category === 'structure') return;
+    if (side === 'enemy' ? o.team === u.team || o.team === NEUTRAL : o.team !== u.team) return;
+    if (Math.hypot(o.x - x, o.z - z) > r + unitDef(o.kind).radius) return;
+    fn(o);
+    ids.push(o.id);
+  });
+  return ids;
 }
 
 /** A chain from `first`: up to `jumps` more enemies, each the nearest within `r` of the last that isn't already in it. */

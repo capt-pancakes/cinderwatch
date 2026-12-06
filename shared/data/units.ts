@@ -31,7 +31,7 @@ export interface HeroDef {
   mana: number;
   manaRegen: number;
   growth: { hp: number; regen: number; mana: number; manaRegen: number; damage: number; armor: number };
-  /** Slots Q, W, E, R. The last is the ultimate. (Commanders have none yet: their kits come in S5.) */
+  /** Slots Q, W, E, R, as many as the hero has. A fourth is the ultimate. */
   abilities: readonly string[];
   /**
    * 'commander': the side's Commander (docs/spawn/ADAPTATION.md, 4.1). Its
@@ -103,6 +103,18 @@ export const UNITS = {
       blurb: 'A forest archer. Long shots, quick feet, and one arrow that never misses.',
     },
   },
+  /** The spec's melee Fighter (11.1, 11.5, converted): tough, short reach, a dash in and a stance to hold. */
+  vanguard: {
+    name: 'Vanguard', category: 'hero',
+    hp: 620, regen: 1.6, armor: 3, speed: 3.2, turnRate: 12, radius: 0.4, acquireRange: 5, bounty: 200, xp: 100,
+    attack: { damage: 42, kind: 'physical', range: 0.8, windup: 0.3, backswing: 0.35, interval: 1.1 },
+    hero: {
+      mana: 240, manaRegen: 1.0,
+      growth: { hp: 62, regen: 0.18, mana: 18, manaRegen: 0.08, damage: 3.2, armor: 0.4 },
+      abilities: ['shoulderCharge', 'bulwarkStance', 'thickSkin'],
+      blurb: 'A front-line brawler. Charges in, digs in, and grows tougher with every tower its side brings down.',
+    },
+  },
   /**
    * The Commanders: they hold the base and buy the waves. Weaker in a fight
    * than a Fighter, and slower, but worth more to kill (RULES.commander.killGold).
@@ -114,7 +126,7 @@ export const UNITS = {
     hero: {
       mana: 300, manaRegen: 1.4,
       growth: { hp: 50, regen: 0.15, mana: 25, manaRegen: 0.1, damage: 2, armor: 0.3 },
-      abilities: [],
+      abilities: ['chillingGround', 'mendingRain', 'fortifiedWaves'],
       role: 'commander', archetype: 'bastion',
       blurb: 'Commander, the turtle. Reinforced waves (+40% health, +20% damage) and sturdier mobs.',
     },
@@ -126,7 +138,7 @@ export const UNITS = {
     hero: {
       mana: 300, manaRegen: 1.4,
       growth: { hp: 45, regen: 0.12, mana: 25, manaRegen: 0.1, damage: 2, armor: 0.25 },
-      abilities: [],
+      abilities: ['staticLash', 'blightedGround', 'lightOnFoot'],
       role: 'commander', archetype: 'skirmisher',
       blurb: 'Commander, on the move. Bigger waves (7 mobs), and from level 3 a beacon that calls mobs anywhere.',
     },

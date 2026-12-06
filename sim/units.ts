@@ -1,12 +1,14 @@
 // Creating, finding, damaging and removing units.
 
 import { BOSS, bossSlain } from './boss';
-import { commanderOf, killIncome } from './roles';
+import { commanderOf, heroOf, killIncome } from './roles';
+import { addXp } from './xp';
+export { addXp } from './xp';
 import { campCleared } from './camps';
 import { DAMAGE_BUFFS } from './buffs';
-import { levelForXp, RULES } from '../shared/data/rules';
+import { RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
-import type { DamageKind, EntityId, PlayerId, PlayerState, SimEvent, Team, UnitTeam } from '../shared/protocol';
+import type { DamageKind, EntityId, PlayerId, SimEvent, Team, UnitTeam } from '../shared/protocol';
 import { NEUTRAL, TICK_RATE } from '../shared/protocol';
 import { forNear } from './spatial';
 import { ATK_NONE, findLive, findUnit, type Attacker, type Order, type State, type Unit } from './state';
@@ -168,8 +170,9 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
     if (victim) victim.deaths++;
     if (p && p.team !== dst.team) p.kills++;
   }
-  shareXp(ctx, dst);
-  commanderXp(ctx, findUnit(ctx.state, src.id), dst);
+  const killer = findUnit(ctx.state, src.id);
+  shareXp(ctx, dst, killer);
+  commanderXp(ctx, killer, dst);
   // The killer's side's war chest takes its share: a mob, a Fighter, a Commander, a cleared camp.
   const killerTeam = findUnit(ctx.state, src.id)?.team ?? p?.team;
   if (killerTeam !== undefined) {
@@ -209,47 +212,41 @@ function provoke(ctx: Ctx, camp: number, attacker: EntityId): void {
 }
 
 /** Experience for a death, split between the enemy heroes close enough to see it. */
-function shareXp(ctx: Ctx, dead: Unit): void {
-  const def = unitDef(dead.kind);
-  const xp = def.category === 'hero' ? def.xp + dead.level * 40 : def.xp;
-  if (xp <= 0) return;
+/**
+ * Experience for a death (spec 11.6): a mob's goes to the hero that landed
+ * the blow; an enemy hero's (or the boss's) is split between the killing
+ * side's heroes nearby. Camps pay on being cleared (camps.ts); nothing else does.
+ */
+function shareXp(ctx: Ctx, dead: Unit, killer: Unit | undefined): void {
+  const def = unitDef(dead.kind), X = RULES.xp;
+  if (def.category === 'creep') {
+    const h = heroOf(ctx.state, killer), p = h ? ctx.state.players.find((q) => q.hero === h.id) : undefined;
+    if (p && p.team !== dead.team) addXp(ctx, p, X.mobLastHit);
+    return;
+  }
+  const amount = dead.kind === BOSS ? X.boss : def.category === 'hero' ? (def.hero?.role === 'commander' ? X.commanderKill : X.fighterKill) : 0;
+  const side = killer?.team;
+  if (amount <= 0 || side === undefined || side === dead.team) return;
   const near = ctx.state.players.filter((p) => {
-    if (p.team === dead.team || p.hero === null) return false;
+    if (p.team !== side || p.hero === null) return false;
     const h = findLive(ctx.state, p.hero);
     return !!h && Math.hypot(h.x - dead.x, h.z - dead.z) <= RULES.xpRange;
   });
-  for (const p of near) addXp(ctx, p, xp / near.length);
+  for (const p of near) addXp(ctx, p, amount / near.length);
 }
 
 /**
- * A side's lane mob landed a kill: its Commander, who sent the wave from the
- * base, learns from it (half the experience). Otherwise a Commander holding
- * its base would hardly level at all.
+ * A side's lane mob landed a kill on a mob: its Commander, who sent the wave
+ * from the base, learns from it (a share of a last hit). Otherwise a
+ * Commander holding its base would hardly level at all.
  */
 function commanderXp(ctx: Ctx, killer: Unit | undefined, dead: Unit): void {
   if (!killer || killer.owner !== null || unitDef(killer.kind).category !== 'creep' || killer.team === dead.team) return;
+  if (unitDef(dead.kind).category !== 'creep') return;
   const c = killer.team === 0 || killer.team === 1 ? commanderOf(ctx.state, killer.team) : undefined;
-  const def = unitDef(dead.kind);
-  if (c && def.xp > 0) addXp(ctx, c, (def.category === 'hero' ? def.xp + dead.level * 40 : def.xp) * RULES.commander.mobXpShare);
+  if (c) addXp(ctx, c, RULES.xp.mobLastHit * RULES.commander.mobXpShare);
 }
 
-/** Give a player's hero experience, levelling it up as far as that goes. */
-export function addXp(ctx: Ctx, p: PlayerState, amount: number): void {
-  p.xp += amount;
-  const lvl = levelForXp(p.xp);
-  if (lvl <= p.level) return;
-  p.points += lvl - p.level;
-  p.level = lvl;
-  const h = p.hero === null ? undefined : findLive(ctx.state, p.hero);
-  if (h) {
-    // Gains in maximum health and mana come with the level.
-    const hp0 = maxHp(h), mp0 = maxMana(h);
-    h.level = lvl;
-    h.hp += maxHp(h) - hp0;
-    h.mana += maxMana(h) - mp0;
-    ctx.events.push({ t: 'level', id: h.id, level: lvl });
-  }
-}
 
 /**
  * The enemy a unit should go for within `range` (edge to edge), or undefined.

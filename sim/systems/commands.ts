@@ -9,6 +9,7 @@ import { canLevel, castProblem, heroPlayer } from '../abilities';
 import { findLive } from '../units';
 import { buy, sell, useItem } from '../items';
 import { buyback } from '../waves';
+import { removeBuff } from '../buffs';
 import { beacon, manualWave, setAuto } from '../commander';
 import { seen } from '../vision';
 import type { Ctx } from '../world';
@@ -50,6 +51,8 @@ export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
   const u = findLive(state, cmd.unit);
   if (!u) return reject(`no unit ${cmd.unit}`);
   if (u.owner !== player) return reject(`unit ${u.id} is not yours`);
+  // Bulwark Stance holds only until the next order (using an item or learning doesn't count).
+  if (cmd.t !== 'use' && cmd.t !== 'levelUp' && u.buffs.some((b) => b.key === 'stance')) removeBuff(ctx, u, 'stance');
 
   const hw = state.map.w / 2, hh = state.map.h / 2;
   const point = (x: number, z: number): { x: number; z: number } | null =>

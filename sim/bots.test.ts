@@ -97,7 +97,7 @@ describe('bots', () => {
     expect(a.hash()).toBe(b.hash());
     // Both heroes got stuck in: levels, kills or deaths, last hits.
     for (const p of a.state.players) {
-      expect(p.level).toBeGreaterThanOrEqual(3);
+      expect(p.level).toBeGreaterThanOrEqual(2); // spec 11.6: experience comes from last hits and kills
       expect(p.lastHits).toBeGreaterThan(3);
     }
   });
