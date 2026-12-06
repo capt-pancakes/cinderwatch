@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import type { MapSpec } from '../shared/map/spec';
-import { isCommand, parseClientMsg, type ClientMsg, type ServerMsg } from '../shared/net';
+import { isCommand, packFog, parseClientMsg, unpackFog, type ClientMsg, type ServerMsg } from '../shared/net';
 import { TICK_RATE, type Command, type Snapshot } from '../shared/protocol';
 import { RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
@@ -77,7 +77,7 @@ async function ticks(n: number, ...cs: Client[]) {
   const want = server!.room.sim.state.tick;
   for (const c of cs) await c.until((m) => m.t === 'tick' && m.snap.tick === want);
 }
-const heroOf = (snap: Snapshot, player: number) => snap.units.find((u) => u.id === snap.players[player]!.hero);
+const heroOf = (snap: Pick<Snapshot, 'units' | 'players'>, player: number) => snap.units.find((u) => u.id === snap.players[player]!.hero);
 
 describe('the wire protocol', () => {
   it('accepts only well-formed commands', () => {
@@ -88,6 +88,19 @@ describe('the wire protocol', () => {
     expect(isCommand({ t: 'teleport', unit: 1, x: 0, z: 0 })).toBe(false);
     expect(parseClientMsg('{not json')).toBeNull();
     expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 1, cmd: { t: 'stop', unit: 1 }, src: 'gamepad' }))).toBeNull();
+  });
+
+  it('packs fog into run lengths and back, exactly', () => {
+    const data = new Uint8Array(96 * 96);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.sin(i * 0.013) + Math.sin(i * 0.0007)) > 0.6 ? 1 : 0;
+    data[0] = 1;
+    data[data.length - 1] = 1;
+    const fog = { w: 96, h: 96, x0: -48, z0: -48, cell: 1, data };
+    const packed = packFog(fog);
+    expect(unpackFog(packed)).toEqual(fog);
+    expect(JSON.stringify(packed).length).toBeLessThan(JSON.stringify(Array.from(data)).length / 4);
+    const empty = { ...fog, data: new Uint8Array(96 * 96) };
+    expect(unpackFog(packFog(empty))).toEqual(empty);
   });
 
   it('treats an intent the same whatever device it came from', () => {

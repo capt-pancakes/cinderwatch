@@ -18,8 +18,8 @@ import { RULES } from '../shared/data/rules';
 import { unitDef, UNITS } from '../shared/data/units';
 import { damp, lerp } from '../shared/math';
 import { TICK_RATE } from '../shared/protocol';
-import type { Command, Snapshot, UnitState } from '../shared/protocol';
-import { createBridge, type Bridge } from './bridge';
+import type { Command, PlayerState, Snapshot, UnitState } from '../shared/protocol';
+import { createBridge, NetBridge, type Bridge } from './bridge';
 import { demoScenario } from './demo';
 import { BIOMES } from './biomes';
 import { Minimap } from './minimap';
@@ -42,18 +42,38 @@ const asked = hash.get('hero');
 const sizeArg: 1 | 3 = hash.get('size') === '3' ? 3 : 1;
 // `#biome=0..4` picks the map's look (see client/biomes.ts); random otherwise.
 const biomeArg = hash.has('biome') ? Math.max(0, Math.min(BIOMES.length - 1, Math.floor(Number(hash.get('biome')) || 0))) : null;
-const pick = isHero(asked) ? { hero: asked, bot: botArg, size: sizeArg, biome: biomeArg } : await pickHero(botArg, sizeArg, biomeArg);
-const biome = pick.biome ?? seed % BIOMES.length;
-const heroKind = pick.hero;
-const heroes = Object.keys(UNITS).filter(isHero);
-const foeKind = isHero(hash.get('foe')) ? hash.get('foe')! : (heroes.find((k) => k !== heroKind) ?? heroKind);
-// `#worker=1`: run the backend in its own thread, talking only by message.
-const bridge: Bridge = await createBridge(
-  demoScenario({ seed, hero: heroKind, level: Number(hash.get('level')) || 1, bot: pick.bot, foe: foeKind, size: pick.size, oneLane: hash.get('map') === 'lane' }),
-  hash.get('worker') === '1',
-);
-const world = new World(bridge.map, biome);
+// `#server=ws://host:port`: join a game server instead of playing here. The seat
+// token is kept for this tab, so a reload takes the same seat back.
+const serverUrl = hash.get('server');
+const bridge: Bridge = serverUrl ? await joinServer(serverUrl) : await playHere();
+const biome = biomeArg ?? (serverUrl ? bridge.map.seed : seed) % BIOMES.length;
+const world = new World(bridge.map, biome, bridge.team);
 world.setFog(bridge.snapshot.fog);
+
+async function joinServer(url: string): Promise<Bridge> {
+  const key = `cinderwatch-seat:${url}`;
+  status.textContent = `Joining ${url}...`;
+  const token = sessionStorage.getItem(key) ?? undefined;
+  const net = await NetBridge.connect(url, token).catch(() => NetBridge.connect(url));
+  sessionStorage.setItem(key, net.token);
+  status.textContent = '';
+  return net;
+}
+
+async function playHere(): Promise<Bridge> {
+  const pick = isHero(asked) ? { hero: asked, bot: botArg, size: sizeArg, biome: biomeArg } : await pickHero(botArg, sizeArg, biomeArg);
+  const heroKind = pick.hero;
+  const heroes = Object.keys(UNITS).filter(isHero);
+  const foeKind = isHero(hash.get('foe')) ? hash.get('foe')! : (heroes.find((k) => k !== heroKind) ?? heroKind);
+  // `#worker=1`: run the backend in its own thread, talking only by message.
+  return createBridge(
+    demoScenario({ seed, hero: heroKind, level: Number(hash.get('level')) || 1, bot: pick.bot, foe: foeKind, size: pick.size, oneLane: hash.get('map') === 'lane' }),
+    hash.get('worker') === '1',
+  );
+}
+
+/** Our player in a snapshot. */
+const meIn = (snap: Snapshot): PlayerState | undefined => snap.players.find((p) => p.id === bridge.player);
 
 // --------------------------------------------------- snapshots and events
 
@@ -62,10 +82,10 @@ bridge.onTick((snap, events) => {
   prev = cur;
   cur = snap;
   world.setFog(snap.fog);
-  const me = snap.players[0];
+  const me = meIn(snap);
   for (const e of events) {
     world.event(e);
-    if (e.t === 'rejected' && e.player === 0) hud.toast(e.reason);
+    if (e.t === 'rejected' && e.player === bridge.player) hud.toast(e.reason);
     if (e.t === 'buyback') {
       const p = snap.players.find((q) => q.id === e.player);
       if (e.player === me?.id) hud.toast(`Bought back for ${e.cost} gold`);
@@ -79,25 +99,28 @@ bridge.onTick((snap, events) => {
       else hud.announce(ours ? `Your side slew the Frost Jotun: +${RULES.bossReward.gold} gold, and Jotun's Frost` : 'The enemy slew the Frost Jotun', ours ? '#9be07a' : '#e0603a');
       minimap.ping(e.x, e.z);
     }
-    if (e.t === 'item' && e.player === 0) {
+    if (e.t === 'item' && e.player === bridge.player) {
       const h = snap.units.find((u) => u.id === me?.hero);
       world.itemFx(e.action, h, e.item === 'clarity' ? [0.5, 0.9, 2] : [0.5, 1.6, 0.6]);
       if (e.action === 'buy') hud.toast(`Bought ${itemDef(e.item).name}`);
     }
     // Your gold, where it was earned: a last hit, a kill.
-    if (e.t === 'gold' && e.player === 0) world.float(e.x, e.z, `+${e.amount}`, '#ffd04a', e.amount >= 100);
+    if (e.t === 'gold' && e.player === bridge.player) world.float(e.x, e.z, `+${e.amount}`, '#ffd04a', e.amount >= 100);
     if (e.t === 'level' && e.id === me?.hero) {
       const h = snap.units.find((u) => u.id === e.id);
       if (h) world.float(h.x, h.z, `Level ${e.level}`, '#9be07a', true, 2.6);
     }
   }
   // Experience gained this tick, over your hero.
-  const before = prev.players[0];
+  const before = meIn(prev);
   if (me && before && me.xp > before.xp && me.level === before.level) {
     const h = snap.units.find((u) => u.id === me.hero);
     if (h) world.float(h.x + 0.4, h.z, `+${Math.round(me.xp - before.xp)} xp`, '#b6a6ff', false, 2.2);
   }
 });
+
+/** Where prediction drew our hero last frame, and how long the frame was: its walking speed, for the walk cycle. */
+let lastGuess: { x: number; z: number } | null = null, frameDt = 1 / 60;
 
 /** Units `alpha` of the way from the previous tick to the current one. */
 function smoothed(alpha: number): { units: DrawUnit[]; projectiles: DrawProjectile[] } {
@@ -114,6 +137,14 @@ function smoothed(alpha: number): { units: DrawUnit[]; projectiles: DrawProjecti
       speed: Math.hypot(u.x - p.x, u.z - p.z) * TICK_RATE,
     };
   });
+  // Our own hero, where prediction has it (when the backend is a round trip away).
+  const guess = bridge.predicted?.(), me = meIn(cur);
+  if (guess && me?.hero != null) {
+    const i = units.findIndex((u) => u.id === me.hero), u = units[i];
+    const step = lastGuess ? Math.hypot(guess.x - lastGuess.x, guess.z - lastGuess.z) : 0;
+    if (u) units[i] = { ...u, x: guess.x, z: guess.z, facing: guess.facing, speed: step / Math.max(1e-3, frameDt) };
+  }
+  lastGuess = guess ?? null;
   const pbefore = new Map(prev.projectiles.map((p) => [p.id, p]));
   const projectiles = cur.projectiles.map((p) => {
     const q = pbefore.get(p.id) ?? p;
@@ -125,11 +156,11 @@ function smoothed(alpha: number): { units: DrawUnit[]; projectiles: DrawProjecti
 // ------------------------------------------------------------------ input
 
 const myHero = (): UnitState | undefined => {
-  const id = cur.players[0]?.hero;
+  const id = meIn(cur)?.hero;
   return id == null ? undefined : cur.units.find((u) => u.id === id);
 };
 
-const start = bridge.map.spawns[0]!;
+const start = bridge.map.spawns[bridge.team]!;
 const cam = { x: start.x, z: start.z, vx: 0, vz: 0, ui: false, follow: true, mx: -1, my: -1, drag: null as null | { x: number; y: number } };
 // `#cam=x,z,zoom`: pin the camera, for screenshots.
 const pin = hash.get('cam')?.split(',').map(Number);
@@ -151,7 +182,7 @@ const hud = new Hud({
   learn: (slot) => learn(slot),
   use: (slot) => useItem(slot),
   sell: (slot) => {
-    if (!cur.players[0]?.items[slot]) return;
+    if (!meIn(cur)?.items[slot]) return;
     if (!atShop()) return hud.toast('Return to your base to sell');
     send({ t: 'sell', slot });
   },
@@ -161,13 +192,13 @@ const hud = new Hud({
 
 /** Whether the player can shop: its hero dead, or near its base (as the backend decides). */
 function atShop(): boolean {
-  const p = cur.players[0], hero = myHero(), home = bridge.map.spawns[p?.team ?? 0];
+  const p = meIn(cur), hero = myHero(), home = bridge.map.spawns[p?.team ?? 0];
   if (!hero || !home) return true;
   return Math.hypot(hero.x - home.x, hero.z - home.z) <= RULES.shopRadius;
 }
 
 function useItem(slot: number): void {
-  const it = cur.players[0]?.items[slot], hero = myHero();
+  const it = meIn(cur)?.items[slot], hero = myHero();
   if (!it || !hero) return;
   if (!itemDef(it.key).use) return hud.toast(`${itemDef(it.key).name} is always on`);
   send({ t: 'use', unit: hero.id, slot });
@@ -196,7 +227,7 @@ function learn(slot: number): void {
 
 /** Q/W/E/R: cast at once, or start aiming. Checks what the backend would reject, to say why straight away. */
 function pressAbility(slot: number, queue: boolean): void {
-  const hero = myHero(), p = cur.players[0], a = p?.abilities[slot];
+  const hero = myHero(), p = meIn(cur), a = p?.abilities[slot];
   if (!hero || !a) return;
   const def = abilityDef(a.key);
   if (a.level === 0) return hud.toast(`${def.name} is not learned yet`);
@@ -226,7 +257,7 @@ function spellTarget(def: AbilityDef, hero: UnitState, sx: number, sy: number): 
 
 /** Fire the aimed ability at a screen point. Returns whether it was sent. */
 function fireAim(sx: number, sy: number, queue: boolean): boolean {
-  const hero = myHero(), a = cur.players[0]?.abilities[aiming];
+  const hero = myHero(), a = meIn(cur)?.abilities[aiming];
   if (!hero || !a) return false;
   const def = abilityDef(a.key);
   if (targetsUnit(def)) {
@@ -335,7 +366,7 @@ window.addEventListener('keydown', (ev) => {
     } else pressAbility(slot, ev.shiftKey);
     return;
   }
-  if (k === 'l') learning = !learning && (cur.players[0]?.points ?? 0) > 0;
+  if (k === 'l') learning = !learning && (meIn(cur)?.points ?? 0) > 0;
   else if (k === 'a') {
     attackMode = true;
     aiming = -1;
@@ -360,6 +391,7 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
   last = now;
+  frameDt = dt;
   const alpha = bridge.advance(dt);
   const { units, projectiles } = smoothed(alpha);
 
@@ -384,14 +416,14 @@ function frame(now: number): void {
   const half = bridge.map.w / 2 - 6;
   cam.x = Math.max(-half, Math.min(half, cam.x));
   cam.z = Math.max(-half, Math.min(half - 6, cam.z));
-  const hero = units.find((u) => u.id === cur.players[0]?.hero);
+  const hero = units.find((u) => u.id === meIn(cur)?.hero);
   if (hero && cam.follow) {
     cam.x = damp(cam.x, hero.x, 6, dt);
     cam.z = damp(cam.z, hero.z, 6, dt);
   }
   canvas.style.cursor = attackMode || aiming >= 0 ? 'crosshair' : 'default';
   world.aim = null;
-  const aimed = cur.players[0]?.abilities[aiming];
+  const aimed = meIn(cur)?.abilities[aiming];
   if (hero && aimed) {
     const def = abilityDef(aimed.key), at = cam.mx >= 0 ? world.groundAt(cam.mx, cam.my) : null;
     if (targetsUnit(def)) {
@@ -407,16 +439,16 @@ function frame(now: number): void {
       world.aim = { x: hero.x, z: hero.z, range: def.range, ok: true, ...(def.radius ? { radius: def.radius } : {}), ...(def.line ? { line: true } : {}), ...(spot ? { at: spot } : {}) };
     }
   } else if (aiming >= 0) aiming = -1;
-  const mine = cur.units.find((u) => u.id === cur.players[0]?.hero);
+  const mine = cur.units.find((u) => u.id === meIn(cur)?.hero);
   world.intent = mine ? { ...(mine.target === undefined ? {} : { target: mine.target }), ...(mine.goal ? { goal: mine.goal } : {}) } : null;
   world.draw(dt, units, projectiles, cam);
-  minimap.draw(units, cur.players[0]?.team ?? 0, cur.players[0]?.hero ?? null, world.fogShown, [world.groundAt(0, 0), world.groundAt(w, 0), world.groundAt(w, h), world.groundAt(0, h)]);
+  minimap.draw(units, meIn(cur)?.team ?? 0, meIn(cur)?.hero ?? null, world.fogShown, [world.groundAt(0, 0), world.groundAt(w, 0), world.groundAt(w, h), world.groundAt(0, h)]);
   hud.aiming = aiming;
   hud.atShop = atShop();
   hud.learning = learning;
-  hud.update(dt, cur.players[0], cur.units.find((u) => u.id === cur.players[0]?.hero), cur.tick);
+  hud.update(dt, meIn(cur), cur.units.find((u) => u.id === meIn(cur)?.hero), cur.tick);
 
-  const me = cur.players[0];
+  const me = meIn(cur);
   const secs = Math.floor(cur.tick / TICK_RATE), clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
   const first = RULES.firstWave * TICK_RATE, every = RULES.waveInterval * TICK_RATE;
   const nextWave = cur.tick < first ? first : first + Math.ceil((cur.tick - first) / every) * every;

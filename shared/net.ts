@@ -4,7 +4,7 @@
 // player a connection is, so a client can't speak for anyone else.
 
 import type { MapSpec } from './map/spec';
-import type { Command, PlayerId, SimEvent, Snapshot, Team } from './protocol';
+import type { Command, FogState, PlayerId, SimEvent, Snapshot, Team } from './protocol';
 
 /** Where an intent came from. For analytics and debugging only: the server never treats sources differently. */
 export type InputSource = 'mouse' | 'touch' | 'keyboard' | 'script';
@@ -17,10 +17,19 @@ export type ClientMsg =
   /** Round-trip timing. */
   | { t: 'ping'; at: number };
 
+/**
+ * Fog on the wire: the grid's 0/1 cells as run lengths, starting with a run of
+ * 0s (which may be empty). Vision is a few discs, so this is a few hundred
+ * numbers instead of one per cell.
+ */
+export type PackedFog = Omit<FogState, 'data'> & { runs: number[] };
+/** A snapshot as sent: the same, with its fog packed. */
+export type WireSnapshot = Omit<Snapshot, 'fog'> & { fog?: PackedFog };
+
 export type ServerMsg =
-  | { t: 'welcome'; player: PlayerId; team: Team; token: string; map: MapSpec; snap: Snapshot; tickRate: number }
+  | { t: 'welcome'; player: PlayerId; team: Team; token: string; map: MapSpec; snap: WireSnapshot; tickRate: number }
   /** One tick, as this player's side sees it. `ack`: the last command seq applied, up to and including this tick. */
-  | { t: 'tick'; snap: Snapshot; events: SimEvent[]; ack: number }
+  | { t: 'tick'; snap: WireSnapshot; events: SimEvent[]; ack: number }
   | { t: 'pong'; at: number; tick: number }
   /** The join was refused (the match is full, or the token is unknown). The server closes the connection after this. */
   | { t: 'refused'; reason: string };
@@ -83,4 +92,41 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     default:
       return null;
   }
+}
+
+export function packFog(f: FogState): PackedFog {
+  const runs: number[] = [];
+  let want = 0, n = 0;
+  for (let i = 0; i < f.data.length; i++) {
+    if (f.data[i] === want) {
+      n++;
+    } else {
+      runs.push(n);
+      want = 1 - want;
+      n = 1;
+    }
+  }
+  runs.push(n);
+  return { w: f.w, h: f.h, x0: f.x0, z0: f.z0, cell: f.cell, runs };
+}
+
+export function unpackFog(p: PackedFog): FogState {
+  const data = new Uint8Array(p.w * p.h);
+  let i = 0, v = 0;
+  for (const n of p.runs) {
+    if (v) data.fill(1, i, Math.min(data.length, i + n));
+    i += n;
+    v = 1 - v;
+  }
+  return { w: p.w, h: p.h, x0: p.x0, z0: p.z0, cell: p.cell, data };
+}
+
+/** Snapshots to and from the wire. */
+export function toWire(s: Snapshot): WireSnapshot {
+  const { fog, ...rest } = s;
+  return fog ? { ...rest, fog: packFog(fog) } : rest;
+}
+export function fromWire(s: WireSnapshot): Snapshot {
+  const { fog, ...rest } = s;
+  return fog ? { ...rest, fog: unpackFog(fog) } : rest;
 }

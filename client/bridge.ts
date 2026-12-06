@@ -2,7 +2,7 @@
 // WorkerBridge runs it in its own thread and talks only by message; NetBridge
 // talks to a game server. The rest of the frontend can't tell them apart.
 
-import type { ClientMsg, InputSource, ServerMsg } from '../shared/net';
+import { fromWire, type ClientMsg, type InputSource, type ServerMsg } from '../shared/net';
 import type { Command, PlayerId, SimEvent, Snapshot, Team } from '../shared/protocol';
 import { TICK } from '../shared/protocol';
 import type { MapSpec } from '../shared/map/spec';
@@ -150,7 +150,7 @@ export class WorkerBridge implements Bridge {
  */
 export class NetBridge implements Bridge {
   private readonly listeners = new Set<TickListener>();
-  private inbox: Extract<ServerMsg, { t: 'tick' }>[] = [];
+  private inbox: { snap: Snapshot; events: SimEvent[]; ack: number }[] = [];
   private lastArrival = 0;
   private seq = 0;
   private readonly rtts: number[] = [];
@@ -160,6 +160,10 @@ export class NetBridge implements Bridge {
   private lastFrame = performance.now();
   /** Set when the server refuses us or the connection drops. */
   closed: string | null = null;
+  /** The newest snapshot off the wire, before the next frame hands it on (for the debug hook and tests). */
+  received: Snapshot;
+  /** Ticks that arrived out of sequence (a skipped or repeated tick). Should stay 0. */
+  gaps = 0;
 
   private constructor(
     private readonly ws: WebSocket,
@@ -171,9 +175,15 @@ export class NetBridge implements Bridge {
     readonly token: string,
   ) {
     this.predictor = new Predictor(map, player);
+    this.received = snapshot;
     ws.onmessage = (ev: MessageEvent<string>) => {
       const m = JSON.parse(ev.data) as ServerMsg;
-      if (m.t === 'tick') this.inbox.push(m);
+      if (m.t === 'tick') {
+        const snap = fromWire(m.snap);
+        if (snap.tick !== this.received.tick + 1) this.gaps++;
+        this.inbox.push({ snap, events: m.events, ack: m.ack });
+        this.received = snap;
+      }
       else if (m.t === 'pong') this.rtts.splice(0, this.rtts.length >= 7 ? 1 : 0, (performance.now() - m.at) / 1000);
       else if (m.t === 'refused') this.closed = m.reason;
     };
@@ -195,7 +205,7 @@ export class NetBridge implements Bridge {
       ws.onmessage = (ev: MessageEvent<string>) => {
         const m = JSON.parse(ev.data) as ServerMsg;
         if (m.t === 'refused') reject(new Error(`the server refused us: ${m.reason}`));
-        if (m.t === 'welcome') resolve(new NetBridge(ws, m.map, m.player, m.team, m.snap, m.token));
+        if (m.t === 'welcome') resolve(new NetBridge(ws, m.map, m.player, m.team, fromWire(m.snap), m.token));
       };
     });
   }

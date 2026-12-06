@@ -74,7 +74,7 @@ export class Predictor {
    * A snapshot arrived. `ack`: the last command seq the server applied.
    * `rtt`: the round trip, in seconds.
    */
-  snapshot(snap: Snapshot, ack: number, rtt: number): void {
+  snapshot(snap: Pick<Snapshot, 'players' | 'units'>, ack: number, rtt: number): void {
     const p = snap.players.find((q) => q.id === this.player);
     const hero = p?.hero == null ? undefined : snap.units.find((u) => u.id === p.hero);
     if (!hero || !p) {

@@ -43,7 +43,7 @@ export class World {
   private readonly s: Stage;
   private readonly structures: Structures;
   private readonly projectiles = new Projectiles();
-  private readonly overlays = new Overlays();
+  private readonly overlays: Overlays;
   private readonly fog: Fog;
   private readonly moonPos: number[];
   private lastHorn = -99;
@@ -53,7 +53,9 @@ export class World {
   /** Zoom eases toward this. */
   private zoomTo = 1;
 
-  constructor(map: MapSpec, biome = 0) {
+  /** `team`: whose side we are on (for friend and foe colours). */
+  constructor(map: MapSpec, biome = 0, team = 0) {
+    this.overlays = new Overlays(team);
     const E = (this.E = createLegacyEngine({ UI: {} }));
     this.map = map;
     E.initRenderer();

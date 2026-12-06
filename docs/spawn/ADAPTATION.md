@@ -112,7 +112,36 @@ Each milestone ends with its acceptance tests passing and the output reported, a
 | S6 | M6 | Lobby, room codes, role claims, bot fill, idle on disconnect, reconnect, joiners. | Slot logic. Disconnect keeps state. Reconnect window. A 6-client match: one drops, a 7th joins, the match finishes. |
 | S7 | M7 | Full-match runs. | 5 consecutive full matches with no exceptions. Length 10–15 min. Sampled snapshots match the server. A manual playtest. |
 
-## 6. Risks to watch
+## 6. Status
+
+### S0: done
+The renderer, the sim and the bots were refactored, with no change to how the game plays. The golden replay, bot-match state hashes and screenshots matched before and after.
+- **Renderer:** `client/engine/` look tables plus `fx.ts`.
+- **Sim:** a buff registry (`sim/buffs.ts`) and a passives table (`sim/passives.ts`); no import cycles.
+- **Bots:** `sim/bots/`.
+
+### S1: done, except touch input
+- **The server:** `server/`, started with `npm run server`. `Room` holds one match, `serve()` is the WebSocket endpoint.
+  - The server checks each message's shape (`shared/net.ts`), and the connection decides which player is speaking.
+  - Each team gets its own view (`sim.view(team)`).
+  - Rejections are private to their sender.
+  - Fog is sent as run lengths, which cut a snapshot from about 94 KB to about 13 KB.
+- **The client:** `NetBridge` (`client/bridge.ts`), opened with `#server=ws://…`.
+  - Prediction (`client/predict.ts`) uses the backend's own movement code.
+  - The frontend uses the bridge's player and team instead of assuming player 0.
+- **Socket tests** (`server/net.test.ts`, vitest, real sockets): seats, tokens and refusal; commands for someone else's units; the same state to both clients each tick; acks; the speed cap; attack spam; melee vs ranged; death and respawn ±1 tick.
+- **Prediction tests** (`client/predict.test.ts`): a click moves the hero within one frame. At 50 ms each way, the worst correction over a minute of clicking is at most 0.5 units, on three maps.
+- **Browser test** (`npm run e2e:net`, two headless browsers at 1920×1080 and 390×844):
+  - each gets its own seat;
+  - an attack lowers the target's health on the server, and both pages show exactly the server's value for the tick they show;
+  - every tick arrives in order;
+  - a client editing its own health changes nothing;
+  - death is seen by both;
+  - respawn is ±1 tick.
+- **How far behind the pages run:** here, software rendering draws about 2 frames a second, and the pages read 20–90 ticks behind the server. The test reports this rather than judging it. The socket tests show the server sends to every client within the same tick.
+- **Not done: touch input** (spec 12.1). The protocol has the `inputSource` tag, and a test shows the server treats intents the same whatever the source. The client has no touch controls yet, so the "same sequence by touch and by mouse" browser test waits for them.
+
+## 7. Risks to watch
 
 - **Auto-spawn cadence.** At 8 g/s plus up to 12 g/s from towers, auto-spawn buys a 150-gold wave every 7.5–19 s. The spec's own tower simulation assumed a wave every 25 s. Check wave count, tower time-to-kill and performance in S3. Fixes would be wave cost or the auto rule, not tower stats.
 - **Performance.** More waves and six players mean many more units. The current CPU budget is fine; check it at S3 and again at S7.

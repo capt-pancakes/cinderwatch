@@ -48,6 +48,8 @@ export function dottedRing(s: Stage, x: number, z: number, r: number, color: Rgb
 }
 
 export class Overlays {
+  /** Our side: its health bars are drawn green and blue, the other side's amber to red. */
+  constructor(private readonly ally: number) {}
   /** Health bars of everything drawn this frame. */
   readonly bars: HealthBar[] = [];
   /** Order markers: a ring that snaps shut where you clicked. */
@@ -126,7 +128,7 @@ export class Overlays {
       c.globalAlpha = b.full ? 0.55 : 0.95;
       c.fillStyle = '#08090c';
       c.fillRect(x - pix, y - pix, w + 2 * pix, h + 2 * pix);
-      c.fillStyle = b.invulnerable ? '#8a93a2' : b.team === 0 ? (b.hero ? '#9be07a' : '#7fb6ea') : b.team === NEUTRAL ? '#c9b98a' : b.frac > 0.5 ? '#d9a13c' : b.frac > 0.25 ? '#e0762c' : '#e04a32';
+      c.fillStyle = b.invulnerable ? '#8a93a2' : b.team === this.ally ? (b.hero ? '#9be07a' : '#7fb6ea') : b.team === NEUTRAL ? '#c9b98a' : b.frac > 0.5 ? '#d9a13c' : b.frac > 0.25 ? '#e0762c' : '#e04a32';
       c.fillRect(x, y, Math.max(pix, Math.round(w * b.frac)), h);
     }
     c.globalAlpha = 1;

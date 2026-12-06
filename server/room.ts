@@ -4,7 +4,7 @@
 // anything with a send(). That keeps it testable without a network.
 
 import { randomUUID } from 'node:crypto';
-import type { ClientMsg, ServerMsg } from '../shared/net';
+import { toWire, type ClientMsg, type ServerMsg } from '../shared/net';
 import type { CommandEnvelope, PlayerId, SimEvent, Team } from '../shared/protocol';
 import { TICK_RATE } from '../shared/protocol';
 import { createSim, type Sim, type SimConfig, type SimView } from '../sim';
@@ -53,7 +53,7 @@ export class Room {
     seat.conn?.send({ t: 'refused', reason: 'signed in elsewhere' });
     seat.conn = conn;
     seat.token ??= randomUUID();
-    conn.send({ t: 'welcome', player: seat.player, team: seat.team, token: seat.token, map: this.sim.map, snap: this.views.get(seat.team)!.snapshot(), tickRate: TICK_RATE });
+    conn.send({ t: 'welcome', player: seat.player, team: seat.team, token: seat.token, map: this.sim.map, snap: toWire(this.views.get(seat.team)!.snapshot()), tickRate: TICK_RATE });
     return seat;
   }
 
@@ -86,7 +86,8 @@ export class Room {
         view.frame(events);
         continue;
       }
-      const { snap, events: seen } = view.frame(events);
+      const { snap: full, events: seen } = view.frame(events);
+      const snap = toWire(full);
       for (const s of seated) {
         // Rejections are private to the player whose command it was.
         const mine = seen.filter((e) => e.t !== 'rejected' || e.player === s.player);
