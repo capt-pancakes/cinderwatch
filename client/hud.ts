@@ -333,6 +333,66 @@ export class Hud {
   }
 }
 
+/** A player's net worth: gold in hand plus what its items cost. */
+export const netWorth = (p: PlayerState): number => p.gold + p.items.reduce((a, it) => a + (it ? itemDef(it.key).cost * Math.max(1, it.charges) : 0), 0);
+
+/**
+ * The end-of-match screen: who won, how long it took, and a line per player.
+ * "Keep looking" closes it (the map stays as it ended); "Play again" reloads.
+ */
+export function showSummary(players: readonly PlayerState[], me: PlayerState | undefined, winner: number, tick: number): void {
+  const wrap = el('div', 'summary');
+  document.body.appendChild(wrap);
+  for (const ev of ['pointerdown', 'contextmenu', 'wheel'] as const) wrap.addEventListener(ev, (e) => e.stopPropagation());
+  const won = winner === me?.team;
+  const box = el('div', 'summary-box', wrap);
+  const h = el('h1', won ? 'won' : 'lost', box);
+  h.textContent = won ? 'Victory' : 'Defeat';
+  const secs = Math.floor(tick / 30);
+  el('p', 'dim', box).textContent = `${won ? 'You destroyed their core' : 'Your core has fallen'} after ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+
+  const myTeam = me?.team ?? 0;
+  for (const team of [myTeam, 1 - myTeam]) {
+    const side = players.filter((p) => p.team === team && p.heroKind);
+    if (!side.length) continue;
+    el('div', 'summary-side', box).textContent = `${team === myTeam ? 'Your side' : 'Enemy side'}${team === winner ? ' · winner' : ''}`;
+    const table = el('table', 'summary-table', box);
+    const head = el('tr', '', table);
+    for (const c of ['Hero', 'Level', 'K / D', 'Last hits', 'Hero damage', 'Building damage', 'Net worth', 'Items']) el('th', '', head).textContent = c;
+    const best = (f: (p: PlayerState) => number) => Math.max(...players.filter((p) => p.heroKind).map(f));
+    for (const p of side) {
+      const tr = el('tr', p.id === me?.id ? 'me' : '', table);
+      const who = el('td', '', tr);
+      el('b', '', who).textContent = unitDef(p.heroKind!).name;
+      el('span', 'dim', who).textContent = p.id === me?.id ? ' you' : p.bot ? ` ${BOT_LEVELS[p.bot].name} bot` : '';
+      const cell = (v: number, top: boolean, text = String(Math.round(v))) => {
+        const td = el('td', top && v > 0 ? 'top' : '', tr);
+        td.textContent = text;
+      };
+      cell(p.level, false);
+      el('td', '', tr).textContent = `${p.kills} / ${p.deaths}`;
+      cell(p.lastHits, p.lastHits === best((q) => q.lastHits));
+      cell(p.heroDamage, p.heroDamage === best((q) => q.heroDamage));
+      cell(p.buildingDamage, p.buildingDamage === best((q) => q.buildingDamage));
+      cell(netWorth(p), netWorth(p) === best(netWorth));
+      const items = el('td', 'items', tr);
+      for (const it of p.items) {
+        const chip = el('span', `chip ${it ? itemDef(it.key).tier : 'empty'}`, items);
+        if (!it) continue;
+        chip.textContent = initials(itemDef(it.key).name);
+        chip.title = itemDef(it.key).name;
+      }
+    }
+  }
+  const row = el('div', 'summary-buttons', box);
+  const look = el('button', '', row);
+  look.textContent = 'Keep looking';
+  look.addEventListener('click', () => wrap.remove());
+  const again = el('button', 'primary', row);
+  again.textContent = 'Play again';
+  again.addEventListener('click', () => location.reload());
+}
+
 export interface Pick {
   hero: string;
   /** The bots' difficulty, or null for an empty enemy side. */

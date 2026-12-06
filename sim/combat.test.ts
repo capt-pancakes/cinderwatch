@@ -5,6 +5,7 @@ import { arenaMap } from '../shared/map/spec';
 import { TICK } from '../shared/protocol';
 import { createSim, type SimConfig, type UnitSpawn } from './index';
 import { runSim, type LoggedEvent, type ScriptedCommand } from './harness';
+import type { State } from './state';
 import { buildWorld } from './world';
 
 const map = arenaMap();
@@ -161,5 +162,27 @@ describe('crowds', () => {
     for (const u of us) expect(isBlocked(grid, u.x, u.z)).toBe(false);
     for (let i = 0; i < us.length; i++)
       for (let j = i + 1; j < us.length; j++) expect(Math.hypot(us[i]!.x - us[j]!.x, us[i]!.z - us[j]!.z)).toBeGreaterThan(rad * 2 * 0.85);
+  });
+});
+
+describe('the match summary tallies', () => {
+  it('count damage to enemy heroes and structures for the attacker\'s player', () => {
+    const sim = createSim({
+      seed: 1, map, players: [{ id: 0, team: 0, hero: 'warden' }, { id: 1, team: 1, hero: 'warden' }],
+      units: [{ kind: 'tower', team: 1, x: -15, z: -14 }],
+    });
+    const me = sim.state.players[0]!, foe = sim.state.players[1]!;
+    const st = sim.state as State;
+    const mine = st.units.find((u) => u.id === me.hero)!, theirs = st.units.find((u) => u.id === foe.hero)!;
+    mine.x = 5; mine.z = 0;
+    theirs.x = 5.9; theirs.z = 0;
+    for (let i = 0; i < 60; i++) sim.step([{ player: 0, cmd: { t: 'attack', unit: mine.id, target: theirs.id } }]);
+    expect(me.heroDamage).toBeGreaterThan(0);
+    expect(foe.heroDamage).toBeGreaterThan(0); // it hits back
+    expect(me.buildingDamage).toBe(0);
+    const tower = st.units.find((u) => u.kind === 'tower')!;
+    mine.x = tower.x + 1.7; mine.z = tower.z;
+    for (let i = 0; i < 60; i++) sim.step([{ player: 0, cmd: { t: 'attack', unit: mine.id, target: tower.id } }]);
+    expect(me.buildingDamage).toBeGreaterThan(0);
   });
 });

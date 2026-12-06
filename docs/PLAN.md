@@ -388,6 +388,10 @@ Part 2, the boss, is done:
   - News of it waking or falling crosses the top of the screen, and the minimap pings the pit, which is drawn as an icy diamond.
   - Heroes with Jotun's Frost glow pale blue.
 
+Part 3, the match summary, is done:
+- When a core falls, the VICTORY or DEFEAT banner holds for 2.5 s. Then a summary shows the match time and a line per hero, your side first: level, kills and deaths, last hits, hero damage, building damage, net worth (gold plus items) and items. The best in each column is highlighted. "Keep looking" closes it; "Play again" starts over.
+- The backend counts each player's damage to enemy heroes and structures (`PlayerState.heroDamage`, `buildingDamage`), from all of its units, summons included.
+
 ### Later: Multiplayer
 - Run `sim/` on a Node server behind a `WebSocketBridge`.
 - Send snapshot diffs.

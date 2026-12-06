@@ -144,6 +144,9 @@ export interface PlayerState {
   /** Enemy heroes this player's units killed, and times this player's hero died. */
   kills: number;
   deaths: number;
+  /** Damage this player's units dealt to enemy heroes and to enemy structures (for the match summary). */
+  heroDamage: number;
+  buildingDamage: number;
   /** Hero experience and level. They survive the hero's death. */
   xp: number;
   level: number;

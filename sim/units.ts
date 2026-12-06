@@ -149,6 +149,7 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
       ctx.events.push({ t: 'buff', dst: dst.id, buff: 'shield', on: false });
     }
   }
+  tally(ctx, src, dst, Math.min(amount, Math.max(0, dst.hp)));
   dst.hp -= amount;
   ctx.events.push({ t: 'hit', src: src.id, dst: dst.id, amount, kind, ...(over ? { over } : {}), ...(absorbed ? { absorbed } : {}) });
   if (dst.camp >= 0) provoke(ctx, dst.camp, src.id);
@@ -180,6 +181,16 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
     ctx.state.winner = winner;
     ctx.events.push({ t: 'victory', team: winner });
   }
+}
+
+/** Count damage to enemy heroes and structures toward the attacker's player. */
+function tally(ctx: Ctx, src: Attacker, dst: Unit, amount: number): void {
+  if (src.owner === null || amount <= 0) return;
+  const p = ctx.state.players.find((pl) => pl.id === src.owner);
+  if (!p || p.team === dst.team) return;
+  const cat = unitDef(dst.kind).category;
+  if (cat === 'hero') p.heroDamage += amount;
+  else if (cat === 'structure') p.buildingDamage += amount;
 }
 
 /** Something hit a neutral: its whole camp turns on whoever did it (if they aren't fighting someone already). */

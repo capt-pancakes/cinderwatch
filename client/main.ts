@@ -23,7 +23,7 @@ import { createBridge, type Bridge } from './bridge';
 import { demoScenario } from './demo';
 import { Minimap } from './minimap';
 import { World, type DrawProjectile, type DrawUnit } from './engine/world';
-import { Hud, ITEM_KEYS, KEYS, pickHero } from './hud';
+import { Hud, ITEM_KEYS, KEYS, pickHero, showSummary } from './hud';
 
 const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
 const seed = Number(hash.get('seed')) || 1 + Math.floor(Math.random() * 9000);
@@ -330,6 +330,9 @@ canvas.addEventListener('wheel', (ev) => {
 const EDGE = 36, PAN_SPEED = 30;
 
 let last = performance.now();
+/** When the match ended (frame time), and whether the summary is up (or was). */
+let endedAt: number | undefined;
+let summaryShown = false;
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
@@ -389,7 +392,12 @@ function frame(now: number): void {
   const first = RULES.firstWave * TICK_RATE, every = RULES.waveInterval * TICK_RATE;
   const nextWave = cur.tick < first ? first : first + Math.ceil((cur.tick - first) / every) * every;
   const heroLine = hero ? '' : me?.respawnAt != null ? ` · respawning in ${Math.ceil((me.respawnAt - cur.tick) / TICK_RATE)} s` : '';
-  hud.setBanner(cur.winner === null ? '' : cur.winner === me?.team ? 'VICTORY' : 'DEFEAT');
+  hud.setBanner(cur.winner === null || summaryShown ? '' : cur.winner === me?.team ? 'VICTORY' : 'DEFEAT');
+  // The banner first, then the match summary.
+  if (cur.winner !== null && !summaryShown && (endedAt ??= now) < now - 2500) {
+    summaryShown = true;
+    showSummary(cur.players, me, cur.winner, cur.tick);
+  }
   const points = me && me.points > 0 ? ` · ${me.points} skill point${me.points > 1 ? 's' : ''}: click + or press L then Q/W/E/R` : '';
   const rival = cur.players.find((p) => p.team !== me?.team && p.heroKind);
   const foes = cur.players.filter((p) => p.team !== me?.team && p.heroKind);
@@ -401,8 +409,7 @@ function frame(now: number): void {
     : '';
   status.textContent =
     `${clock} · gold ${me?.gold ?? 0} · last hits ${me?.lastHits ?? 0}${score} · next wave in ${Math.ceil((nextWave - cur.tick) / TICK_RATE)} s${heroLine}${points}` +
-    `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · 1-6 items · B shop · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom · Middle-drag: pan` +
-    (cur.winner === null ? '' : '\nReload the page to play again.');
+    `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · 1-6 items · B shop · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom · Middle-drag: pan`;
 }
 // `#ff=seconds`: fast-forward the match before the first frame (local backend only), for screenshots.
 for (let i = Math.round(Number(hash.get('ff')) * TICK_RATE) || 0; i > 0; i--) bridge.advance(1 / TICK_RATE);
