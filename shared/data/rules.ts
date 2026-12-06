@@ -55,8 +55,12 @@ export const RULES = {
   xpRange: 10,
   /** Ultimates can be learned at these hero levels, one level each. */
   ultLevels: [6, 9, 12],
-  /** Units near their own base heal this fraction of max health per second. */
-  fountainRadius: 9,
+  /**
+   * Units this close to their side's spawn (the pool: behind the core on the
+   * two-lane map, so attackers at the core's front aren't fighting in it) heal
+   * this fraction of max health per second.
+   */
+  fountainRadius: 5,
   fountainHeal: 0.06,
   /** The shop: heroes this close to their base can buy and sell (and the dead can, anywhere). */
   shopRadius: 10,
@@ -67,9 +71,10 @@ export const RULES = {
    * its side makes. It buys the waves: `autoCost` a wave the moment it can
    * afford one (auto), or `manualCost` for a bigger one (manual). It can spawn
    * only within `baseRadius` of its side's base marker; its spells (S5) are
-   * never limited. (The spec's 6 units would be 3.7 at our scale, but heroes,
-   * respawns and fresh waves all crowd that spot and push each other about:
-   * 6 keeps "standing at home" safely inside.)
+   * never limited. The zone is around the spawn, behind the core. (The spec's
+   * 6 units would be 3.7 at our scale, but heroes, respawns and fresh waves
+   * all crowd that spot and push each other about: 5 keeps "standing at home"
+   * safely inside, and reaches no further forward than the core.)
    */
   commander: {
     startGold: 150,
@@ -81,7 +86,7 @@ export const RULES = {
     autoCost: 150,
     manualCost: 280,
     waveSize: 5,
-    baseRadius: 6,
+    baseRadius: 5,
     /** Bastion's Reinforced Wave: five mobs, stronger. Its mobs are also Fortified (armor that takes about 10% off). */
     reinforced: { hp: 1.4, damage: 1.2 },
     fortifiedArmor: 1.7,

@@ -193,8 +193,8 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
   - Manual: 280 for a Bastion's Reinforced wave (5 mobs, +40% health and +20% damage) or a Skirmisher's 7 mobs.
   - A Bastion's mobs are Fortified: +1.7 armor, about 10% less damage taken.
   - A side with no Commander (one-on-one, practice) keeps the timed waves.
-- **Base lock:** spawning only within 6 units of the base marker, and the server rejects it beyond.
-  - That's the spec's 6 left unconverted: heroes, respawns and fresh waves all crowd that spot and push each other about, and 3.7 kept nudging a Commander standing at home out of its own zone.
+- **Base lock:** spawning only within 5 units of the base marker (behind the Core), and the server rejects it beyond.
+  - That's more than the spec's 6 converted (3.7): heroes, respawns and fresh waves all crowd that spot and push each other about, and 3.7 kept nudging a Commander standing at home out of its own zone.
 - **Vanguard Beacon (Skirmisher):**
   - unlocks at level 3, then ranks up at 5 and 7, with a cooldown of 20 / 16 / 12 s;
   - costs 70;
@@ -213,6 +213,11 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
   - its buttons grey out, with a reason, outside the base zone;
   - a ring marks the zone, green inside and amber outside;
   - the side hears of big waves and beacons.
+- **The base, behind the Core (playtest feedback).** Heroes spawn, heal and command from a spot 5 units *behind* their Core, away from the lanes, on every map.
+  - **The healing pool** is centred there, reaching 5 units (it used to be centred on the Core, reaching 9). It reaches no further forward than the Core's middle.
+  - **The Commander's zone** is 5 units around the same spot.
+  - **Why:** attackers at a Core no longer fight on top of the defenders' spawn and pool.
+  - **Effect:** 3v3 normal-bot matches went from 28–30 minutes, mostly unfinished, to all 6 seeds finishing in 8.5–27.7 minutes (median about 20).
 - **Map fix found here:** the innermost towers moved from 9 to 11 units out from the Core. At 9, one lane's last tower still covered the Core when the other lane was cleared, so clearing a lane didn't really open it.
 - **Tests** (`sim/commander.test.ts`, 15): all pass.
   - Income per second, and lower income once a tower falls.
@@ -227,7 +232,7 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
   - Beacon mobs join the lane and fight.
   - An auto bot against a banking bot for 3 minutes: about one wave every 7.5 s against one every 14 s, and no chest below zero.
   - Over the network, a Fighter's seat is refused and the Commander's isn't.
-- **Balance signal for S7, measured:** 3v3 normal-bot matches with Commanders still run 28–30 minutes, about 200 waves a side. Traced: towers fall steadily, and a Core can be open by minute 18. But defending a base is strong (6% healing a second near the Core, the Commander there, fresh waves spawning on top of attackers), and attacking bots arrive one at a time and die. Levers for S7:
+- **Balance signal for S7, measured before the base moved behind the Core:** 3v3 normal-bot matches with Commanders ran 28–30 minutes, about 200 waves a side. Traced: towers fall steadily, and a Core can be open by minute 18. But defending a base is strong (6% healing a second near the Core, the Commander there, fresh waves spawning on top of attackers), and attacking bots arrive one at a time and die. Levers for S7:
   - bots that group up to push when ahead;
   - less healing near a Core that's open;
   - perhaps income that grows with the match clock.

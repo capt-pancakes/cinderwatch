@@ -23,8 +23,8 @@ import type { CampSize, CampSpec, Circle, MapSpec, StructureSpec } from './spec'
 import { laneMap } from './lane';
 import { mobaMap } from './moba';
 
-// Room behind each base for forest, so the camera never looks off the edge of the world from home.
-const SIZE = 76;
+// Room behind each base (where heroes spawn) for forest, so the camera never looks off the edge of the world from home.
+const SIZE = 84;
 const W = SIZE / 2;
 /** Cores at (-CORE, 0) and (+CORE, 0). */
 const CORE = 27;
@@ -67,7 +67,9 @@ export function twoLaneMap(seed: number): MapSpec {
   const pit: P2 = [0, 0];
   const camps0 = makeCamps(rng, lanes, river);
   const camps: CampSpec[] = [...camps0, ...camps0.map((c) => ({ ...c, x: -c.x, z: -c.z })), { x: pit[0], z: pit[1], size: 'boss' }];
-  const spawn0: P2 = [-CORE + 3, 0];
+  // Heroes spawn, heal and command from behind the core, away from the lanes: attackers at the core
+  // don't fight on top of the spawn and its healing pool.
+  const spawn0: P2 = [-CORE - 5, 0];
 
   return {
     name: 'two lanes',
@@ -152,14 +154,15 @@ function makeForest(rng: RngState, seed: number, lanes: P2[][], river: P2[], cam
     if (Math.abs(x) > W - 1 || Math.abs(z) > W - 1) return false;
     if (nearAny(lanes, x, z) < LANE_CLEAR + r) return false;
     if (polyNearest(river, x, z).d < RIVER_HALF + 1.2 + r) return false;
-    if (Math.hypot(x + CORE, z) < BASE_CLEAR || Math.hypot(x - CORE, z) < BASE_CLEAR) return false;
+    // The base: around the core, and the spawn behind it.
+    if (Math.hypot(x + CORE, z) < BASE_CLEAR || Math.hypot(x - CORE, z) < BASE_CLEAR || Math.hypot(x + CORE + 5, z) < BASE_CLEAR - 2 || Math.hypot(x - CORE - 5, z) < BASE_CLEAR - 2) return false;
     for (const c of camps) if (Math.hypot(c.x - x, c.z - z) < 4.5 + r || Math.hypot(c.x + x, c.z + z) < 4.5 + r) return false;
     if (Math.hypot(pit[0] - x, pit[1] - z) < PIT_CLEAR + r) return false;
     for (const [a, b] of trails) if (segDist(x, z, a[0], a[1], b[0], b[1]) < 1.6 + r || segDist(-x, -z, a[0], a[1], b[0], b[1]) < 1.6 + r) return false;
     for (const c of half) if ((c.x - x) ** 2 + (c.z - z) ** 2 < (c.r + r + 0.9) ** 2) return false;
     return true;
   };
-  for (let tries = 0; tries < 20000; tries++) {
+  for (let tries = 0; tries < 24000; tries++) {
     // Team 0's half (x < 0, and the centre line's upper half), mirrored after.
     const x = rngRange(rng, -W, 0.5), z = rngRange(rng, -W, W);
     if (x > 0 && z > 0) continue;

@@ -315,15 +315,17 @@ function retaliate(ctx: Ctx, mob: Unit, srcId: EntityId): void {
 
 /** Health regeneration, and fast healing near your own core. */
 export function regen(ctx: Ctx): void {
-  const cores = ctx.state.map.structures.filter((s) => s.kind === 'core');
+  // The healing pool is at each side's spawn (behind the core on the two-lane map), not the core
+  // itself; only where there is a base (a core) at all.
+  const homes = ctx.state.map.spawns.map((s, team) => (ctx.state.map.structures.some((c) => c.kind === 'core' && c.team === team) ? s : undefined));
   for (const u of ctx.state.units) {
     if (u.dead) continue;
     const def = unitDef(u.kind);
     if (def.category === 'structure') continue;
     const hpMax = maxHp(u);
     let heal = hpRegen(u);
-    const core = cores.find((c) => c.team === u.team);
-    if (core && Math.hypot(u.x - core.x, u.z - core.z) <= RULES.fountainRadius) {
+    const home = u.team === 0 || u.team === 1 ? homes[u.team] : undefined;
+    if (home && Math.hypot(u.x - home.x, u.z - home.z) <= RULES.fountainRadius) {
       heal += hpMax * RULES.fountainHeal;
       u.mana = Math.min(maxMana(u), u.mana + maxMana(u) * RULES.fountainHeal * ctx.dt);
     }

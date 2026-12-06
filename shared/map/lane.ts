@@ -31,7 +31,8 @@ export function laneMap(seed: number): MapSpec {
   }
   for (const s of [...structures]) structures.push({ ...s, team: 1, x: -s.x, z: -s.z });
 
-  const spawn0 = polyAt(lane, 0.07);
+  // Heroes spawn (and heal, and command) behind the core, out toward the corner, away from the lane.
+  const spawn0 = { x: -BASE - 3.5, z: BASE + 3.5 };
   return {
     name: 'one lane',
     seed,

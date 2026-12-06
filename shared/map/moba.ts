@@ -71,7 +71,8 @@ export function mobaMap(seed: number): MapSpec {
   const pit = bossPit(lanes);
   const camps0 = makeCamps(rng, lanes, river, pit);
   const camps: CampSpec[] = [...camps0, ...camps0.map((c) => ({ ...c, x: -c.x, z: -c.z })), { x: pit[0], z: pit[1], size: 'boss' }];
-  const spawn0: P2 = [-BASE + 4, BASE - 4];
+  // Heroes spawn (and heal, and command) behind the core, out toward the corner, away from the lanes.
+  const spawn0: P2 = [-BASE - 3.5, BASE + 3.5];
 
   return {
     name: 'three lanes',

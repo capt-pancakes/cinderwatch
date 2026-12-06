@@ -211,7 +211,6 @@ describe('heroes', () => {
 describe('a whole match', () => {
   it('a hero pushing with its creeps and retreating to heal wins', () => {
     const sim = createSim(solo);
-    const core0 = map.structures.find((s) => s.kind === 'core' && s.team === 0)!;
     const core1 = map.structures.find((s) => s.kind === 'core' && s.team === 1)!;
     let healing = false;
     for (let i = 0; i < 20 * 60 * TICK_RATE && sim.state.winner === null; i++) {
@@ -221,7 +220,8 @@ describe('a whole match', () => {
         const f = h.hp / unitDef('warden').hp;
         if (!healing && f < 0.35) {
           healing = true;
-          cmds.push({ player: 0, cmd: { t: 'move', unit: h.id, x: core0.x + 3, z: core0.z - 3 } });
+          // Home to the healing pool, at the spawn behind the core.
+          cmds.push({ player: 0, cmd: { t: 'move', unit: h.id, x: map.spawns[0]!.x, z: map.spawns[0]!.z } });
         } else if (healing && f > 0.95) healing = false;
         if (!healing && h.orders.length === 0) cmds.push({ player: 0, cmd: { t: 'attackMove', unit: h.id, x: core1.x, z: core1.z } });
       }
