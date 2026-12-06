@@ -25,7 +25,7 @@ import { freshAbilities, landEffects, tickHeroes } from './abilities';
 import { auras } from './passives';
 import { botCommands, newBot } from './bots/index';
 import { updateBuffs } from './systems/buffs';
-import { maxHp, maxMana } from './stats';
+import { maxHp, maxMana, moveSpeed } from './stats';
 import { computeInvulnerable, expireSummons, regen, removeDead, spawnUnit, type UnitSpawn } from './units';
 import { respawnHeroes, spawnCamps, spawnHero, spawnWaves } from './waves';
 import { buildWorld, type Ctx, type World } from './world';
@@ -167,9 +167,10 @@ function wrap(state: State, world: World): Sim {
     if (u.castT <= 0 || o?.t !== 'cast') return null;
     return state.players.find((p) => p.hero === u.id)?.abilities[o.slot]?.key ?? null;
   };
-  const intent = (u: State['units'][number]): Pick<UnitState, 'target' | 'goal'> => {
+  const intent = (u: State['units'][number]): Pick<UnitState, 'target' | 'goal' | 'speed'> => {
     const first = u.orders[0], goal = u.orders.find((o) => o.t === 'move' || o.t === 'attackMove');
     return {
+      speed: Math.round(moveSpeed(u) * 1000) / 1000,
       ...(first?.t === 'attack' ? { target: first.target } : {}),
       ...(goal && (goal.t === 'move' || goal.t === 'attackMove') ? { goal: { t: goal.t, x: goal.x, z: goal.z } } : {}),
     };

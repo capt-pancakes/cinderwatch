@@ -85,7 +85,7 @@ try {
   await wait(500);
 
   // A attacks B; B does nothing.
-  const bHp0 = rb.hp, aHp0 = wa.hp;
+  const bHp0 = rb.hp, bAt = { x: rb.x, z: rb.z };
   await A.evaluate((target) => {
     const cw = (window as unknown as Cw).__cw, s = cw.latest();
     cw.bridge.send({ t: 'attack', unit: s.players[0]!.hero, target });
@@ -107,7 +107,9 @@ try {
     return Math.max(0, t - (await state(page)).tick);
   };
   console.log(`INFO  pages draw ${fa.toFixed(1)} and ${fb.toFixed(1)} frames/s here (software rendering); they read ${await lagOf(A)} and ${await lagOf(B)} ticks behind the server`);
-  check("A's own health is untouched: B held", wa.hp >= aHp0 - 1e-6, `A ${Math.round(aHp0)} -> ${Math.round(wa.hp)}`);
+  // Holding means standing its ground (it may still shoot back at what is in reach): it never moved, on the server.
+  const moved = Math.hypot(rb.x - bAt.x, rb.z - bAt.z);
+  check('B held its ground: it never moved, though under attack', moved < 0.01, `moved ${moved.toFixed(3)} units`);
 
   // A stands down; B is healed (on the server) for what follows.
   await A.evaluate((unit) => (window as unknown as Cw).__cw.bridge.send({ t: 'stop', unit }), wa.id);

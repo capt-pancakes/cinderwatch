@@ -122,6 +122,8 @@ export interface UnitState {
    */
   target?: EntityId;
   goal?: { t: 'move' | 'attackMove'; x: number; z: number };
+  /** Units a player commands: how fast they move right now, buffs and items included (for the client's prediction). */
+  speed?: number;
   /** Looks only (shared/data/flair.ts): the Commander kind that dressed a lane creep, and its flair (1-based). */
   skin?: string;
   flair?: number;

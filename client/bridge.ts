@@ -150,7 +150,8 @@ export class WorkerBridge implements Bridge {
  */
 export class NetBridge implements Bridge {
   private readonly listeners = new Set<TickListener>();
-  private inbox: { snap: Snapshot; events: SimEvent[]; ack: number }[] = [];
+  /** Ticks off the wire, waiting for the next frame; `at`: when each arrived (ms). */
+  private inbox: { snap: Snapshot; events: SimEvent[]; ack: number; at: number }[] = [];
   private lastArrival = 0;
   private seq = 0;
   private readonly rtts: number[] = [];
@@ -197,7 +198,7 @@ export class NetBridge implements Bridge {
       if (m.t === 'tick') {
         const snap = fromWire(m.snap);
         if (snap.tick !== this.received.tick + 1) this.gaps++;
-        this.inbox.push({ snap, events: m.events, ack: m.ack });
+        this.inbox.push({ snap, events: m.events, ack: m.ack, at: performance.now() });
         this.received = snap;
       }
       else if (m.t === 'pong') this.rtts.splice(0, this.rtts.length >= 7 ? 1 : 0, (performance.now() - m.at) / 1000);
@@ -228,7 +229,7 @@ export class NetBridge implements Bridge {
       if (m.t === 'welcome' && m.player === this.player) {
         this.reconnecting = null;
         this.received = fromWire(m.snap);
-        this.inbox.push({ snap: this.received, events: [], ack: this.seq });
+        this.inbox.push({ snap: this.received, events: [], ack: this.seq, at: performance.now() });
         this.attach(ws);
       } else if (m.t === 'welcome' || m.t === 'refused') {
         // The seat is gone (given to a bot past the reconnect window, or the room closed).
@@ -283,7 +284,8 @@ export class NetBridge implements Bridge {
     if (this.inbox.length) {
       for (const m of this.inbox) {
         this.snapshot = m.snap;
-        this.predictor.snapshot(m.snap, m.ack, this.rtt);
+        // Ahead of the snapshot by a round trip, plus however long it has waited for this frame.
+        this.predictor.snapshot(m.snap, m.ack, this.rtt + (now - m.at) / 1000);
         for (const fn of this.listeners) fn(m.snap, m.events);
       }
       this.inbox = [];
