@@ -338,6 +338,22 @@ describe('the Gravecaller', () => {
     expect(h.hp).toBeGreaterThan(200 + dmg - 1);
   });
 
+  it('Soul Drain leaps to one more enemy per rank, healing half as much from each after the first', () => {
+    const foes = [foe(-21, 0), foe(-19, 1), foe(-17, 0), foe(-15, 1), foe(-13, 0)];
+    const dmg = (l: number) => atLevel(ABILITIES.soulDrain.values.damage, l);
+    for (const lvl of [1, 3]) {
+      const sim = arena('gravecaller', ...foes);
+      learn(sim, lvl);
+      const h = unit(sim, 1)!;
+      h.hp = 200;
+      const ev = run(sim, ticks(0.5), [{ t: 'cast', unit: 1, slot: 0, target: 2 }]);
+      expect(of(ev, 'impact')[0]!.ids).toEqual([2, 3, 4, 5].slice(0, lvl));
+      const hurt = [2, 3, 4, 5, 6].filter((id) => unit(sim, id)!.hp < maxHp(unit(sim, id)!));
+      expect(hurt).toHaveLength(lvl);
+      expect(h.hp).toBeGreaterThan(200 + dmg(lvl) * (1 + (lvl - 1) / 2) - 1);
+    }
+  });
+
   it('Mend heals an ally or herself, never an enemy', () => {
     const sim = arena('gravecaller', friend(-22, 0), foe(-20, 2));
     learn(sim, 0, 1);

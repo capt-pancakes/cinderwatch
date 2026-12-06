@@ -123,10 +123,10 @@ export const ABILITIES = {
 
   // ------------------------------------------------------------ Gravecaller
   soulDrain: {
-    name: 'Soul Drain', targeting: 'unit', range: 6, castPoint: 0.3,
+    name: 'Soul Drain', targeting: 'unit', range: 6, radius: 4, castPoint: 0.3,
     cooldown: [9, 8, 7, 6], mana: [80, 90, 100, 110],
-    values: { damage: [85, 125, 165, 205] },
-    text: 'Tears the life from an enemy for {damage} damage, and heals you as much.',
+    values: { damage: [85, 115, 145, 175], targets: [1, 2, 3, 4] },
+    text: 'A ghastly skull tears the life from up to {targets} enemies, leaping from one to the next, for {damage} damage each. Heals you as much as it takes from the first, and half that from the rest.',
   },
   mend: {
     name: 'Mend', targeting: 'ally', range: 7, castPoint: 0.25,

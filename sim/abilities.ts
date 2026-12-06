@@ -162,22 +162,7 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
 
   chainLightning(ctx, u, lvl, def, _x, _z, t) {
     if (!t) return;
-    const ids = [t.id], hit = [t];
-    for (let j = 0; j < v(def, 'jumps', lvl); j++) {
-      const last = hit[hit.length - 1]!;
-      let best: Unit | undefined, bestD = Infinity;
-      for (const o of enemiesNear(ctx, u.team, last.x, last.z, def.radius ?? 4)) {
-        if (ids.includes(o.id) || ctx.invulnerable.has(o.id)) continue;
-        const d = Math.hypot(o.x - last.x, o.z - last.z);
-        if (d < bestD) {
-          bestD = d;
-          best = o;
-        }
-      }
-      if (!best) break;
-      ids.push(best.id);
-      hit.push(best);
-    }
+    const hit = chain(ctx, u, t, v(def, 'jumps', lvl), def.radius ?? 4), ids = hit.map((o) => o.id);
     ctx.events.push({ t: 'impact', src: u.id, ability: 'chainLightning', x: t.x, z: t.z, ids });
     for (const o of hit) {
       dealDamage(ctx, u, o, v(def, 'damage', lvl), 'magic');
@@ -246,11 +231,16 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
 
   soulDrain(ctx, u, lvl, def, _x, _z, t) {
     if (!t) return;
-    const before = t.hp;
-    ctx.events.push({ t: 'impact', src: u.id, ability: 'soulDrain', x: t.x, z: t.z, ids: [t.id] });
-    dealDamage(ctx, u, t, v(def, 'damage', lvl), 'magic');
-    // Heals what it took (a shield's share included), up to the spell's damage.
-    u.hp = Math.min(maxHp(u), u.hp + Math.min(v(def, 'damage', lvl), Math.max(0, before - t.hp)));
+    const hit = chain(ctx, u, t, v(def, 'targets', lvl) - 1, def.radius ?? 4), dmg = v(def, 'damage', lvl);
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'soulDrain', x: t.x, z: t.z, ids: hit.map((o) => o.id) });
+    let heal = 0;
+    hit.forEach((o, i) => {
+      const before = o.hp;
+      dealDamage(ctx, u, o, dmg, 'magic');
+      // What it took (a shield's share included), up to the spell's damage: all of it from the first, half from the rest.
+      heal += Math.min(dmg, Math.max(0, before - o.hp)) * (i === 0 ? 1 : 0.5);
+    });
+    if (!u.dead) u.hp = Math.min(maxHp(u), u.hp + heal);
   },
 
   mend(ctx, u, lvl, def, _x, _z, t) {
@@ -333,6 +323,26 @@ export function chargeHits(ctx: Ctx, u: Unit, b: Buff): void {
 }
 
 /** Harvest: `dead` has just died. Every enemy Gravecaller near it feeds on it. */
+/** A chain from `first`: up to `jumps` more enemies, each the nearest within `r` of the last that isn't already in it. */
+function chain(ctx: Ctx, u: Unit, first: Unit, jumps: number, r: number): Unit[] {
+  const hit = [first];
+  for (let j = 0; j < jumps; j++) {
+    const last = hit[hit.length - 1]!;
+    let best: Unit | undefined, bestD = Infinity;
+    for (const o of enemiesNear(ctx, u.team, last.x, last.z, r)) {
+      if (hit.includes(o) || ctx.invulnerable.has(o.id)) continue;
+      const d = Math.hypot(o.x - last.x, o.z - last.z);
+      if (d < bestD) {
+        bestD = d;
+        best = o;
+      }
+    }
+    if (!best) break;
+    hit.push(best);
+  }
+  return hit;
+}
+
 export function reap(ctx: Ctx, dead: Unit): void {
   if (unitDef(dead.kind).category === 'structure') return;
   const def = ABILITIES.harvest, r = def.radius, hero = unitDef(dead.kind).category === 'hero' ? 5 : 1;

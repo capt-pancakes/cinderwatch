@@ -109,6 +109,8 @@ export interface Aim {
   ok: boolean;
 }
 interface Lob { x0: number; y0: number; z0: number; x: number; z: number; t: number; T: number; sm: number }
+/** Soul Drain's skull, leaping along its chain: `pts` from the caster's hand to each victim in turn. */
+interface Skull { pts: number[][]; src: number; leg: number; t: number; sm: number }
 interface Fall { x: number; z: number; r: number; t: number; T: number }
 
 const TEAM_FIRE = [[1, 0.56, 0.26], [0.26, 0.5, 1]] as const;
@@ -142,6 +144,7 @@ export class World {
   private lastHorn = -99;
   private readonly hud: HTMLCanvasElement;
   private readonly lobs: Lob[] = [];
+  private readonly skulls: Skull[] = [];
   private readonly falls: Fall[] = [];
   /** A pale light over each jungle camp while something lives in it, so camps can be found at night. */
   private readonly campLights: { lI: number; lx: number; ly: number; lz: number; alive: boolean; lseed: number; lCol: number }[];
@@ -445,6 +448,7 @@ export class World {
     for (const [id, a] of this.arrows) if (!live.has(id)) { a.alive = false; this.arrows.delete(id); }
 
     this.drawLobs(dt);
+    this.drawSkulls(dt);
     this.drawFalls(dt);
     this.drawMarkers(dt);
     if (this.aim) this.drawAim(this.aim);
@@ -773,17 +777,17 @@ export class World {
       E.FX.shake = Math.min(1, E.FX.shake + 0.25);
       E.sfx('cannon', e.x, e.z, 0.9, 0.9);
     } else if (e.ability === 'soulDrain') {
-      // A ghostly green stream from the victim back into the caster.
-      const src = this.lastSeen.get(e.src), t = e.ids?.[0] !== undefined ? this.lastSeen.get(e.ids[0]) : undefined;
-      const from = [t?.x ?? e.x, this.heightAt(e.x, e.z) + 1.0, t?.z ?? e.z];
+      // A ghastly skull flies from the caster's raised hand and leaps victim to victim.
+      const src = this.lastSeen.get(e.src);
       if (src) {
-        const sy = this.heightAt(src.x, src.z) + 1.4, to = [src.x, sy, src.z];
-        E.fxBolt(from, to, 0.3, [0.5, 1.8, 0.8], 0.1);
-        E.fxBolt(from, to, 0.2, [1.2, 2.2, 1.4], 0.04);
-        for (let i = 0; i < 10; i++) E.fxPart(src.x + E.rr(-0.3, 0.3), sy + E.rr(-0.6, 0.3), src.z + E.rr(-0.3, 0.3), 0, E.rr(0.6, 1.4), 0, E.rr(0.5, 0.9), 0.06, 0.6, 2.2, 0.9, { drag: 1 });
+        const pts = [[src.x, this.heightAt(src.x, src.z) + 2.0, src.z]];
+        for (const id of e.ids ?? []) {
+          const t = this.lastSeen.get(id);
+          if (t) pts.push([t.x, this.heightAt(t.x, t.z) + 1.0, t.z]);
+        }
+        if (pts.length > 1) this.skulls.push({ pts, src: e.src, leg: 0, t: 0, sm: 0 });
       }
-      E.fxSparks(from[0], from[1], from[2], 10, 3, 0.5, 2, 0.8, { size: 0.05 });
-      E.lightFlash(from[0], from[1]! + 0.4, from[2], 0x80ffa0, 80, 0.2, 7);
+      E.sfx('zap', e.x, e.z, 0.6, 0);
     } else if (e.ability === 'mend') {
       // Green motes rising round the ally, and a ring at their feet.
       const t = e.ids?.[0] !== undefined ? this.lastSeen.get(e.ids[0]) : undefined;
@@ -886,6 +890,39 @@ export class World {
     if ((b.includes('knock') || b.includes('charge') || b.includes('dash')) && E.rnd() < dt * 30) E.fxDust(u.x, y + 0.1, u.z, 1, 0.5, { a: 0.4 });
     if (b.includes('charge')) E.FX.add.push(u.x, y + 0.9, u.z, 1.8, 1.8, 0, 0, 1.6, 1.2, 0.5, 0.3, 2, 0, 0, 0);
     e.tint = tint;
+  }
+
+  /** Soul Drain skulls in flight: each leg at a fixed speed, a green trail behind, and the stolen life streaming back at every bite. */
+  private drawSkulls(dt: number): void {
+    const E = this.E, SPEED = 15;
+    for (let i = this.skulls.length - 1; i >= 0; i--) {
+      const s = this.skulls[i]!, a = s.pts[s.leg]!, b = s.pts[s.leg + 1]!;
+      const dx = b[0]! - a[0]!, dy = b[1]! - a[1]!, dz = b[2]! - a[2]!, len = Math.max(0.3, Math.hypot(dx, dz));
+      s.t += dt;
+      const k = Math.min(1, (s.t * SPEED) / len);
+      const x = a[0]! + dx * k, z = a[2]! + dz * k, y = a[1]! + dy * k + Math.sin(k * Math.PI) * Math.min(1, len * 0.12) + Math.sin(this.t * 20) * 0.04;
+      E.KIT.gskull.put(E.arrowMatrix(x, y, z, dx, len * 0.9, dz).scale(E._tv.set(1.7, 1.7, 1.7)), 0, null);
+      E.FX.add.push(x, y, z, 1.3, 1.3, 0, 0, 0.12, 0.8, 0.3, 0.45, 0, 0, 0, 0);
+      s.sm += dt * 70;
+      while (s.sm > 1) {
+        s.sm -= 1;
+        E.fxPart(x + E.rr(-0.1, 0.1), y + E.rr(-0.1, 0.1), z + E.rr(-0.1, 0.1), E.rr(-0.3, 0.3), E.rr(0.2, 0.7), E.rr(-0.3, 0.3), E.rr(0.3, 0.6), 0.07, 0.5, 2.2, 0.8, { drag: 2 });
+      }
+      if (k < 1) continue;
+      // A bite: a green burst, and the stolen life streams back to the caster.
+      E.fxSparks(b[0]!, b[1]!, b[2]!, 12, 3, 0.5, 2.2, 0.8, { size: 0.06 });
+      E.lightFlash(b[0]!, b[1]! + 0.4, b[2]!, 0x80ffa0, 90, 0.2, 7);
+      const c = this.lastSeen.get(s.src);
+      if (c) {
+        const cy = this.heightAt(c.x, c.z) + 1.4;
+        E.fxBolt(b, [c.x, cy, c.z], 0.25, [0.5, 1.8, 0.8], 0.06);
+        for (let j = 0; j < 6; j++) E.fxPart(c.x + E.rr(-0.3, 0.3), cy + E.rr(-0.6, 0.3), c.z + E.rr(-0.3, 0.3), 0, E.rr(0.6, 1.4), 0, E.rr(0.5, 0.9), 0.06, 0.6, 2.2, 0.9, { drag: 1 });
+      }
+      E.sfx('zap', b[0]!, b[2]!, 0.35, 0.6);
+      s.leg++;
+      s.t = 0;
+      if (s.leg >= s.pts.length - 1) this.skulls.splice(i, 1);
+    }
   }
 
   /** Firebomb shells in flight. */

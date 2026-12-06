@@ -431,7 +431,7 @@ Part 5, buyback and map themes, is done:
 
 Part 6, a fourth hero, is done:
 - **The Gravecaller:** a ranged support (range 5, 46 damage), the first hero built to keep others alive.
-  - **Q Soul Drain:** 85–205 damage to an enemy within 6, and the caster heals by as much as it took.
+  - **Q Soul Drain:** a skull that hits an enemy within 6, then leaps to the nearest enemy within 4 of the last one: 1 / 2 / 3 / 4 targets by rank, 85–175 damage each. The caster heals all it took from the first target and half of it from the rest. (It shares Chain Lightning's chain search.)
   - **W Mend:** heals an ally (or yourself) within 7 for 110–290.
   - **E Harvest:** passive. Each enemy that dies within 8 gives 8–20 health and 4–10 mana; five times as much for a hero.
   - **R Deathly Shroud:** for 3 / 4 / 5 s, nothing can bring the caster or allies within 7 below 1 health.
@@ -444,7 +444,7 @@ Part 6, a fourth hero, is done:
   - They have a build for the Gravecaller.
 - **Frontend:**
   - The Gravecaller is drawn with a staff, hood and robe, in violet, with a green light.
-  - Soul Drain is a green stream from the victim into the caster. Mend is a ring and rising motes. Harvest is a wisp from the body. Shroud is a violet ring, and shrouded units glow pale violet.
+  - Soul Drain is a bone skull with green fire in its eyes that flies from the caster's hand to each victim in turn, trailing green. A stream of life runs back to the caster at every bite. Mend is a ring and rising motes. Harvest is a wisp from the body. Shroud is a violet ring, and shrouded units glow pale violet.
   - Ally spells aim at friends. Pressing an ally spell's key a second time casts it on yourself.
 - **Balance (bot vs bot):**
   - One lane: the Gravecaller loses to the Stormcaller and the Ranger, and is about even with the Warden. Those games are won by clearing waves, which it can't.
