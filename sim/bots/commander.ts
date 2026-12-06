@@ -8,6 +8,8 @@ import { RULES } from '../../shared/data/rules';
 import type { Command, PlayerState } from '../../shared/protocol';
 import { beaconRank } from '../commander';
 import type { BotState } from '../state';
+import { spell } from './spells';
+import { dist, type View } from './view';
 import { findLive } from '../units';
 import type { Ctx } from '../world';
 
@@ -27,8 +29,14 @@ function neediestLane(ctx: Ctx, p: PlayerState): number {
   return best;
 }
 
-export function decideCommander(ctx: Ctx, b: BotState, p: PlayerState): Command[] {
+export function decideCommander(ctx: Ctx, b: BotState, p: PlayerState, v: View | null): Command[] {
   const out: Command[] = [];
+  // Spells from the base: heal its own, then hit any enemy hero in reach, then a pack of mobs.
+  if (v) {
+    const foe = v.foeHeroes.find((f) => dist(f, v.me) <= 6.5);
+    const cast = spell(v, 'support') ?? (foe ? spell(v, 'fight', foe) : null) ?? spell(v, 'push');
+    if (cast) return [cast];
+  }
   const c = p.command!;
   const me = p.hero === null ? undefined : findLive(ctx.state, p.hero);
   // Its body: home, and holding there (which still hits anything in reach).

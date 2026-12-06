@@ -208,4 +208,51 @@ const USES: Record<string, Use> = {
     const dying = [v.me, ...v.allyHeroes].some((h) => dist(h, v.me) <= r - 0.5 && hpFrac(h) < 0.25 && v.foeHeroes.some((f) => dist(f, h) < 7));
     return dying ? { t: 'cast', unit: v.me.id, slot } : null;
   },
+
+  // ---- Vanguard (Thick Skin is innate)
+  shoulderCharge(v, why, def, _l, slot, t) {
+    if (why !== 'fight' || !t) return null;
+    const d = dist(t, v.me);
+    if (d < 1.2 || d > def.range + 0.5 || (towerCovering(v, t.x, t.z, 0) && burst(v, t) < t.hp)) return null;
+    const at = lead(v, t, 0.15);
+    return { t: 'cast', unit: v.me.id, slot, x: at.x, z: at.z };
+  },
+  bulwarkStance(v, why, _def, _l, slot) {
+    if (why !== 'fight' && why !== 'escape') return null;
+    // Brace when hurt with enemy heroes right on it.
+    const close = v.foeHeroes.filter((f) => dist(f, v.me) < 3).length;
+    return close && hpFrac(v.me) < 0.55 ? { t: 'cast', unit: v.me.id, slot } : null;
+  },
+
+  // ---- Commanders: only at what is already in reach (a Commander bot never walks out of its base to cast)
+  chillingGround(v, why, def, _l, slot, t) {
+    if (why !== 'fight' || !t || dist(t, v.me) > def.range) return null;
+    const at = lead(v, t, def.castPoint);
+    return { t: 'cast', unit: v.me.id, slot, x: at.x, z: at.z };
+  },
+  mendingRain(v, why, def, _l, slot) {
+    if (why !== 'support') return null;
+    // Where the most hurt allies (heroes count three) stand in reach.
+    let best: { x: number; z: number; n: number } | null = null;
+    for (const a of [v.me, ...v.allyHeroes, ...v.allyCreeps]) {
+      if (dist(a, v.me) > def.range) continue;
+      const r = def.radius ?? 2.5;
+      let n = 0;
+      for (const o of [v.me, ...v.allyHeroes, ...v.allyCreeps]) if (dist(o, a) <= r && hpFrac(o) < 0.7) n += unitDef(o.kind).category === 'hero' ? 3 : 1;
+      if (!best || n > best.n) best = { x: a.x, z: a.z, n };
+    }
+    return best && best.n >= 3 ? { t: 'cast', unit: v.me.id, slot, x: best.x, z: best.z } : null;
+  },
+  staticLash(v, why, def, _l, slot, t) {
+    if (why !== 'fight' || !t || edgeDist(v.me, t) > def.range) return null;
+    return { t: 'cast', unit: v.me.id, slot, target: t.id };
+  },
+  blightedGround(v, why, def, _l, slot, t) {
+    if (why === 'fight' && t && dist(t, v.me) <= def.range) return { t: 'cast', unit: v.me.id, slot, x: t.x, z: t.z };
+    if (why === 'push') {
+      const p = pack(v, def.radius ?? 2.2, def.range);
+      if (p && p.n >= 3) return { t: 'cast', unit: v.me.id, slot, x: p.x, z: p.z };
+    }
+    return null;
+  },
 };

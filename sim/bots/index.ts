@@ -65,7 +65,11 @@ export function botCommands(ctx: Ctx): CommandEnvelope[] {
 function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] {
   // A Commander plays its own game: base, waves, beacon (commander.ts). Its gold is the war
   // chest, so a bot one doesn't shop: every coin goes to waves.
-  if (p.command) return [...learn(p), ...rebuy(ctx, p), ...decideCommander(ctx, b, p)];
+  if (p.command) {
+    const me = p.hero === null ? undefined : findLive(ctx.state, p.hero);
+    const v = me && !isDisabled(me) && me.castT <= 0 && me.orders[0]?.t !== 'cast' ? look(ctx, b, t, p, me) : null;
+    return [...learn(p), ...rebuy(ctx, p), ...decideCommander(ctx, b, p, v)];
+  }
   const out: Command[] = [...learn(p), ...shop(ctx, b, p), ...rebuy(ctx, p)];
   const me = p.hero === null ? undefined : findLive(ctx.state, p.hero);
   if (!me || isDisabled(me)) return out;
