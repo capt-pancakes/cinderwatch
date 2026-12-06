@@ -1,0 +1,120 @@
+# Cinderwatch × SPAWN: adapting the Commander spec
+
+[SPEC.md](SPEC.md) is the original design doc, kept unchanged. This file says how it maps onto Cinderwatch: what we take as written, what we change and why, and the milestones we will build in. Where they disagree, this file wins. Where this file is silent, the spec wins.
+
+## 1. Decisions (agreed)
+
+| Question | Decision |
+|---|---|
+| Relation to the current game | **The spec becomes the game.** 3v3: one Commander and two Fighters per side. The current hero mode survives only where it costs nothing (a practice mode). |
+| Multiplayer | **Full networking**, as in spec Milestones 1 and 6: a Node server, WebSockets, server authority, client prediction, a lobby, drop-in/drop-out and reconnects. Bots fill empty slots, so a match is also playable solo. |
+| Kept, though the spec leaves them out | The renderer and art (not flat primitives), items and the shop, fog of war, the four current heroes, and the Frost Jotun. |
+| Numbers | **Adapted to our scale**: keep the spec's ratios and intent, and convert its units (section 3). Its simulations become tests at our scale. |
+
+## 2. How the spec maps onto Cinderwatch
+
+| Spec | Cinderwatch today | Plan |
+|---|---|---|
+| Server-authoritative 20 Hz sim; clients send intents | A deterministic 30 Hz sim with no rendering or browser code. Clients already send only commands, which it validates and rejects with reasons. | Run `sim/` unchanged on a Node server behind a `WebSocketBridge`. Keep 30 Hz (section 3). |
+| Client prediction + reconciliation, interpolation of others | The client interpolates between snapshots | Add prediction for your own hero: the client runs the shared movement code for it and corrects to the server. |
+| No fog of war | Each viewer is sent only what its side sees | Keep. On a server this is also what stops map hacks. |
+| Primitive art | Full renderer, 5 biomes | Keep. |
+| Items deferred; gold is purely the Commander's | Every player has gold and buys items | **Two purses** (section 4.2). |
+| 1 Commander + melee + ranged Fighter per side | 4 heroes, any 3 per side | Fighters: the current heroes plus Vanguard. Each side has one melee and one ranged Fighter (section 4.3). |
+| 2 lanes, 3 towers per lane per side, jungle with 4 camps + 2 patrols | 3 lanes, 2 towers per lane, river, 6 camps, a boss pit | A new two-lane map generator. Keep the biomes and the Jotun pit (section 4.4). |
+| Waves bought by the Commander (auto or manual) | Timed waves every 30 s | Waves come only from Commanders. A bot plays any Commander slot without a human. |
+| Level cap 8 | Level cap 12, ultimates at 6/9/12 | Keep 12 (our kits need it), and retune XP so a 10–15 min match ends near the cap (section 3). |
+| "Warden" Commander archetype | "Warden" is our shield-knight hero | Rename the Commander to **Bastion**. |
+| Longshot (ranged Fighter) | The Ranger has nearly this kit (Piercing Shot, Vault) | The Ranger fills the Longshot role. It gains Disengage's "next shot +50%" on Vault. No separate Longshot. |
+| Mobile parity (12.1) vs. "mobile out of scope" (section 10) | Desktop only, right-click to move | The spec contradicts itself here. Desktop first. The input layer keeps the intent shape source-agnostic (`inputSource` tag), so touch can be added later without server changes. |
+
+## 3. Unit conversion
+
+We keep the spec's *relationships* (how many hits, how many seconds) and convert its units:
+
+- **Armor:** same formula shape. The spec's `100 / (100 + a)` equals our `1 / (1 + 0.06·a)` when `a_ours = a_spec / 6`. So spec 18 → 3, 8 → 1.3, 40 → 6.7, 60 → 10. Fighters' armor needs no change.
+- **Distance:** our heroes move about 3.1 units/s, the spec's about 5.1. Distances and ranges scale by **0.62**, so walking times match the spec. For example, an 80-unit lane becomes about 50 units, a 6-unit base zone 3.7, and a 9-unit tower range 5.6.
+- **Health and damage:** our melee hero has about 620 HP, the spec's 950. Both health and damage scale by **0.65**, so every time-to-kill is unchanged. Examples:
+  - tower damage 280 vs. fighters becomes 182, and 90 vs. mobs becomes 59;
+  - a T1 mob's 120 HP becomes 78;
+  - towers become 1170 / 1560 / 2080 HP, and the Core 3900.
+- **Time:** seconds are kept as written (cooldowns, respawn, income per second, buff durations).
+- **Tick rate:** we stay at 30 Hz. The spec's "±1 tick" checks are made in our ticks, which is stricter. Snapshots can be sent at 15–30 Hz independently of the sim.
+- **Gold:** the Commander's economy is self-contained, so its numbers are kept as written (8 g/s, 150 and 280 per wave, and so on). Fighters' item prices stay ours.
+- **XP and levels:** the cap stays 12. The XP table is retuned so the spec's pacing holds: about level 8 of 12 at 10 minutes, the cap near 15.
+
+Every simulation in spec 11.1 becomes a test at our scale. For example, "an unsupported melee fighter dies in 4 tower hits", "a mob in 2", "a 5-mob wave vs. a fresh T1 leaves it at about 58%".
+
+## 4. Design adaptations
+
+### 4.1 The Commander
+
+- A hero-like unit with a body on the map. It has a weak attack, levels, spells and items, and it can be killed: 40 gold to the killer's war chest and a respawn timer, but its banked gold is kept.
+- It spends the **war chest** on waves:
+  - **Auto:** buys a 150-gold wave the moment it can afford one.
+  - **Manual:** banks gold, then buys a 280-gold Reinforced wave down a chosen lane.
+
+  Spawning is allowed only inside the base zone, and the server checks this. Spells work anywhere.
+- **Archetypes:**
+  - **Bastion** (the spec's turtle "Warden"): Chilling Ground, Mending Rain, Fortified Waves.
+  - **Skirmisher:** Static Lash, Blighted Ground, Vanguard Beacon (mobile summon), Light on Foot.
+
+  Their effects map onto existing machinery: slow, burn, and a heal-over-time buff, and `callGuard`-style summons that attack-move to the nearest lane.
+- **Bot Commanders:** a bot plays any Commander slot. That means wave buying (auto or banking), lane choice from tower pressure, and spells, built on the existing bot framework.
+
+### 4.2 Two purses
+
+- **War chest (team, the Commander's):** fed by passive income, +2/s per tower standing, 4 per mob kill, 25 per Fighter kill, 40 per Commander kill, and 30/45 per camp/patrol kill. Spent on waves, the Beacon, and the Commander's own items. Spending on items competes with spending on waves, which is a real choice.
+- **Purse (each Fighter's own):** last-hit and kill bounties, as now. Spent in the shop.
+
+The spec credits kills to the war chest. We do that *as well as* paying the Fighter's own bounty, so both economies run and items stay meaningful.
+
+### 4.3 Roles and heroes
+
+- **Melee:** Warden, Vanguard (new: Shoulder Charge, Bulwark Stance, Thick Skin).
+- **Ranged:** Ranger (as Longshot), Stormcaller, Gravecaller.
+- **Picking:** free pick, first come first served per role slot (spec 12.4). One melee and one ranged Fighter per side.
+
+### 4.4 Map and objectives
+
+- A new generator `twoLaneMap(seed)`. Bases at opposite ends, two mirrored lanes about 50 units long, bowing out to about 22 apart at the middle. Jungle between the lanes. Fog as now.
+- Towers T1/T2/T3 at the converted spec distances. They fall in order, and the Core is attackable once one lane is clear.
+  - Tower damage is keyed by target type: fighters vs. mobs, not a single number.
+  - The tower attacks the **closest** unit. This replaces our current "prefer creeps" rule, as the spec asks.
+- Mobs don't start fights with players: they go for enemy mobs first, then towers. They answer a Fighter who hits them.
+- Jungle:
+  - **4 static camps**, 2 per side. Each gives the killer one fixed buff (Might, Fleet or Ironhide), 60 s, refreshed rather than stacked.
+  - **2 patrols** on looping paths.
+  - Both use the existing camp code and buffs.
+- **The Frost Jotun stays** as a mid-jungle objective. Its reward also pays the war chest.
+
+### 4.5 Sessions
+
+- Rooms with a code. Players claim a role.
+  - **Empty slots:** bots fill them at start.
+  - **Disconnect:** the player's unit goes AI-idle with 75% damage reduction (an `idle` buff), and the slot stays theirs for 90 s.
+  - **Reconnect:** a session token resumes the slot.
+  - **After the window:** the slot is open to a joiner.
+- A joiner gets the full current state, because a snapshot is the full visible state already.
+
+## 5. Milestones
+
+Each milestone ends with its acceptance tests passing and the output reported, as in the spec. S0 is the refactor that is under way.
+
+| # | Spec | Scope here | Key acceptance tests |
+|---|---|---|---|
+| S0 | — | Refactor for extension: renderer split into tables, buff and passive registries, bots split | All tests and the golden replay unchanged; bot match hashes identical; screenshots match |
+| S1 | M1 | `server/` (Node + `ws`) runs the sim at 30 Hz. `WebSocketBridge`. Prediction and reconciliation for your own hero. Latency harness. Respawn and death over the wire. `inputSource` tag. | Speed clamp and attack-cooldown rejection. Two headless WS clients see the same state within 1 tick. At 50 ms latency, correction ≤ 0.5 units. Playwright: 2 browsers, A attacks B, B's HP is server-side. |
+| S2 | M2 | Two-lane map. 3 towers per lane. Tower damage by target type. Closest-target towers. Mob targeting rules. Core rule. | The 11.1 hit counts at our scale. Tower targeting in both orderings. Core vulnerability. Lone dive dies; wave plus fighter wins. A scripted full push ends the match for all clients. |
+| S3 | M3 | War chest and income. Auto and manual waves. Base lock. Bastion/Skirmisher waves. Beacon. Bot Commander. Spawn UI. | Income per tick. Tower income drops the next tick. Spawn exactly at the threshold and at threshold−1. Base lock at the boundary. A 5-minute income total matches the hand count. Leave, try, return: no spawn slips through. |
+| S4 | M4 | Buff camps. Patrols. Killer-only credit by last hit. Commander income bump. | Respawn ±1 tick. Patrol path checkpoints. Buff stat and expiry, refreshed not stacked. One income bump per kill. |
+| S5 | M5 | Vanguard. Ranger as Longshot. Bastion and Skirmisher kits. Roles. XP retune. | Every spec value (converted). Cast rejections. XP sources and thresholds. Slow/heal/DOT server-side. A 3v3 with six clients and every spell cast. |
+| S6 | M6 | Lobby, room codes, role claims, bot fill, idle on disconnect, reconnect, joiners. | Slot logic. Disconnect keeps state. Reconnect window. A 6-client match: one drops, a 7th joins, the match finishes. |
+| S7 | M7 | Full-match runs. | 5 consecutive full matches with no exceptions. Length 10–15 min. Sampled snapshots match the server. A manual playtest. |
+
+## 6. Risks to watch
+
+- **Auto-spawn cadence.** At 8 g/s plus up to 12 g/s from towers, auto-spawn buys a 150-gold wave every 7.5–19 s. The spec's own tower simulation assumed a wave every 25 s. Check wave count, tower time-to-kill and performance in S3. Fixes would be wave cost or the auto rule, not tower stats.
+- **Performance.** More waves and six players mean many more units. The current CPU budget is fine; check it at S3 and again at S7.
+- **Hosting.** The server runs locally for development and tests. Where it runs for real play is a later decision. The single-file build keeps working offline against bots.
+- **Vanguard Beacon** into an empty lane (spec 12.4): watch for it in the S7 playtest.
