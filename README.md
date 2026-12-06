@@ -4,7 +4,7 @@ A single-player MOBA, in progress, built on the renderer, models and sound of th
 
 The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The original tower defense is kept, still playable, in [`legacy/`](legacy/README.md).
 
-**Status: milestone M4 ready for playtesting: play 1v1 against a bot, or 3v3 with two bot allies, on the full map.** Pick the Warden or the Stormcaller, the match size and the bots' difficulty (easy, normal or hard), then fight it out across three lanes, a river and a jungle. Creep waves come from both bases, each lane has two towers per side, and each side has a core. Neutral camps of wolves, spiders and golems fight back when attacked. There are last-hit and jungle gold, levels up to 12, and four abilities per hero. You only see what your side's units can see; the rest is fog, and a minimap shows the whole map. Everything is drawn with the Cinderwatch renderer. Destroy the enemy core.
+**Status: milestone M5 in progress (items and the shop are in). Play 1v1 against a bot, or 3v3 with two bot allies, on the full map.** Pick the Warden or the Stormcaller, the match size and the bots' difficulty (easy, normal or hard), then fight it out across three lanes, a river and a jungle. Creep waves come from both bases, each lane has two towers per side, and each side has a core. Neutral camps of wolves, spiders and golems fight back when attacked. There are last-hit and jungle gold, levels up to 12, four abilities per hero, and a shop at your base with 14 items. You only see what your side's units can see; the rest is fog, and a minimap shows the whole map. Everything is drawn with the Cinderwatch renderer. Destroy the enemy core.
 
 | Input | Action |
 | --- | --- |
@@ -19,6 +19,9 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | Minimap: left-click or drag / right-click | Look there / send your hero there |
 | `Q` `W` `E` `R`, or click the ability bar | Use an ability; targeted ones then need a left-click on the map (right-click or Esc cancels) |
 | `L`, then `Q`/`W`/`E`/`R`, or Ctrl + key, or the `+` button | Spend a skill point |
+| `B`, or the Shop button | Open the shop (buy at your base, or while dead) |
+| `1`–`6`, or click a bag slot | Use an item |
+| Right-click a bag slot | Sell it for half (at your base) |
 
 ## Layout
 

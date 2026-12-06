@@ -4,7 +4,7 @@ import { unitDef, type AttackDef } from '../../shared/data/units';
 import { ATK_BACKSWING, ATK_NONE, ATK_WINDUP, type Order, type Unit } from '../state';
 import { castAim, castPoint, fireCast } from '../abilities';
 import { RULES } from '../../shared/data/rules';
-import { attackDamage, isDisabled, maxHp } from '../stats';
+import { attackDamage, attackInterval, isDisabled, maxHp } from '../stats';
 import { acquireTarget, dealDamage, drawAggro, edgeDist, findLive } from '../units';
 import type { Ctx } from '../world';
 import { seen } from '../vision';
@@ -183,7 +183,7 @@ function engage(ctx: Ctx, u: Unit, atk: AttackDef, t: Unit, mayChase: boolean, o
     u.atkPhase = ATK_WINDUP;
     u.atkT = atk.windup;
     u.atkTarget = t.id;
-    u.cd = atk.interval;
+    u.cd = attackInterval(u);
     ctx.events.push({ t: 'attack', src: u.id, dst: t.id });
     if (ordered && unitDef(u.kind).category === 'hero' && unitDef(t.kind).category === 'hero') drawAggro(ctx, u, t);
   }

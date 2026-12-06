@@ -7,12 +7,15 @@
 //   bulwark  `value` more armor (Bulwark Aura, refreshed while in range)
 //   knock    thrown along (vx, vz); can't act meanwhile
 //   charge   charging along (vx, vz), hitting enemies on the way; can't act meanwhile
+//   salve    heals `value` health per second (Healing Salve)
+//   clarity  restores `value` mana per second (Clarity Draught)
 
 import { isBlocked } from '../shared/map/grid';
 import { TICK_RATE } from '../shared/protocol';
 import type { PlayerId } from '../shared/protocol';
 import { chargeHits } from './abilities';
 import type { Buff, Unit } from './state';
+import { maxHp, maxMana } from './stats';
 import { dealDamage } from './units';
 import type { Ctx } from './world';
 
@@ -70,6 +73,8 @@ export function updateBuffs(ctx: Ctx): void {
     for (const b of [...u.buffs]) {
       if (u.dead) break;
       if (b.key === 'burn') dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * ctx.dt, 'magic', true);
+      if (b.key === 'salve') u.hp = Math.min(maxHp(u), u.hp + b.value * ctx.dt);
+      if (b.key === 'clarity') u.mana = Math.min(maxMana(u), u.mana + b.value * ctx.dt);
       if (b.key === 'knock' || b.key === 'charge') {
         const nx = u.x + b.vx * ctx.dt, nz = u.z + b.vz * ctx.dt;
         if (isBlocked(grid, nx, nz)) {

@@ -367,6 +367,15 @@ Known rough edges:
 ### M5: Depth (open-ended)
 - Items and a shop, respawn timers, buyback, objectives (a boss from the bestiary as a Roshan-like), the five biomes as map themes, and a post-match screen.
 
+Part 1, items and the shop, is done:
+- **Items** (`shared/data/items.ts`, `sim/items.ts`): 14 items in three tiers. Consumables (Healing Salve, Clarity Draught) stack up to 5 charges in one slot and are used for a heal or mana over time. Seven basic items and five advanced ones add damage, armor, health, mana, regeneration, move speed, attack speed or spell damage.
+- **Gold:** heroes start with 500 and earn 2 a second on top of last hits and kills.
+- **The shop** is at your base: within 10 units of your spawn, or anywhere while dead. Selling returns half the cost. Six slots; items stay through death.
+- **Commands:** `buy` and `sell` are player commands (no unit); `use` takes the hero and a slot. Health and mana keep their fraction when an item changes the maximum.
+- **Bots** follow a build per hero, buying whenever they are at base with the gold (usually while healing). They sell their cheapest basic item to make room for an advanced one, and drink a salve under 55% health or a clarity under 40% mana.
+- **Frontend:** gold and a six-slot bag sit beside the ability bar. `1`–`6` or a click uses an item, and right-click sells it. `B` or the Shop button opens the shop, which greys out what you can't buy and says when you need to go home. Hovering an item shows what it does.
+- **Simulated 3v3 bot games** end in 28–48 minutes, and every bot finishes its build.
+
 ### Later: Multiplayer
 - Run `sim/` on a Node server behind a `WebSocketBridge`.
 - Send snapshot diffs.

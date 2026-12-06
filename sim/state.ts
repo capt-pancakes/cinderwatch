@@ -1,3 +1,4 @@
+import type { Gear } from '../shared/data/items';
 import type { AnimState, DamageKind, EntityId, PlayerId, PlayerState, Team, UnitTeam } from '../shared/protocol';
 import type { MapSpec } from '../shared/map/spec';
 import type { RngState } from '../shared/rng';
@@ -45,6 +46,8 @@ export interface BotState {
   lane: number;
   /** Going home to heal; stays set until healed. */
   retreating: boolean;
+  /** How far through its build it has bought. */
+  built: number;
 }
 
 /**
@@ -140,6 +143,8 @@ export interface Unit {
   level: number;
   /** Creeps: health and damage multiplier (waves grow stronger as the match goes on). 1 for everything else. */
   power: number;
+  /** Heroes: what their player's items add (see sim/items.ts). Absent: nothing. */
+  gear?: Gear;
   mana: number;
   buffs: Buff[];
   /** Time left before the cast in progress goes off; 0 when not casting. */

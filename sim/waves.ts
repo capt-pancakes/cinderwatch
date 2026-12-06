@@ -4,6 +4,7 @@ import { RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
 import { NEUTRAL, TICK_RATE, type Team } from '../shared/protocol';
 import { rngRange } from '../shared/rng';
+import { refreshGear } from './items';
 import { spawnUnit } from './units';
 import type { Ctx } from './world';
 
@@ -90,5 +91,7 @@ export function spawnHero(ctx: Ctx, playerId: number): void {
   unitDef(p.heroKind); // fail early on an unknown hero
   const s = ctx.state.map.spawns[p.team]!;
   // Face the centre of the map, toward the enemy.
-  spawnUnit(ctx.state, { kind: p.heroKind, team: p.team, owner: p.id, x: s.x, z: s.z, facing: Math.atan2(-s.x, -s.z) }, ctx.events);
+  const h = spawnUnit(ctx.state, { kind: p.heroKind, team: p.team, owner: p.id, x: s.x, z: s.z, facing: Math.atan2(-s.x, -s.z) }, ctx.events);
+  // Items carry over from life to life (spawning set p.hero; health and mana stay full).
+  if (p.hero === h.id) refreshGear(ctx, p);
 }

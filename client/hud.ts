@@ -5,6 +5,7 @@
 
 import { abilityDef, abilityText, atLevel, maxAbilityLevel } from '../shared/data/abilities';
 import { BOT_LEVELS, type BotLevel } from '../shared/data/bots';
+import { INVENTORY_SIZE, ITEMS, itemDef, type ItemKey, type ItemTier } from '../shared/data/items';
 import { abilityLevelCap, MAX_LEVEL, RULES } from '../shared/data/rules';
 import { UNITS, unitDef } from '../shared/data/units';
 import type { PlayerState, UnitState } from '../shared/protocol';
@@ -16,7 +17,17 @@ export interface HudHandlers {
   cast(slot: number): void;
   /** The player clicked a learn (+) button. */
   learn(slot: number): void;
+  /** Use the item in an inventory slot (click or 1-6). */
+  use(slot: number): void;
+  /** Sell an inventory slot (right-click). */
+  sell(slot: number): void;
+  buy(item: ItemKey): void;
 }
+
+export const ITEM_KEYS = ['1', '2', '3', '4', '5', '6'] as const;
+const TIERS: [ItemTier, string][] = [['consumable', 'Consumables'], ['basic', 'Basic'], ['advanced', 'Advanced']];
+/** A short tag for an item's slot, from its name: "Iron Blade" → "IB". */
+const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 3);
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, parent?: HTMLElement): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -49,15 +60,25 @@ export class Hud {
   private readonly tip = el('div', 'hud-tip');
   private readonly toastEl = el('div', 'hud-toast');
   private readonly banner = el('div', 'hud-banner');
+  private readonly gold: HTMLElement;
+  private readonly bag: { root: HTMLButtonElement; name: HTMLElement; charges: HTMLElement }[] = [];
+  private readonly shopBtn: HTMLButtonElement;
+  private readonly shop = el('div', 'shop');
+  private readonly shopNote: HTMLElement;
+  private readonly wares = new Map<ItemKey, HTMLButtonElement>();
   private toastT = 0;
   private tipSlot = -1;
+  /** An item under the pointer: in the bag (a slot number) or the shop (a key). */
+  private tipItem: { slot?: number; key?: ItemKey; at: HTMLElement } | null = null;
+  /** Whether the player can shop right now (set by main.ts). */
+  atShop = false;
   private last: { p?: PlayerState; hero?: UnitState } = {};
   /** The slot being aimed, highlighted. */
   aiming = -1;
   learning = false;
 
   constructor(private readonly on: HudHandlers) {
-    document.body.append(this.root, this.tip, this.toastEl, this.banner);
+    document.body.append(this.root, this.shop, this.tip, this.toastEl, this.banner);
     const bar = el('div', 'hud-bar', this.root);
 
     this.portrait = el('div', 'hud-portrait', bar);
@@ -100,8 +121,79 @@ export class Hud {
       });
       this.slots.push({ root, name, cost, pips, shade, count, plus });
     });
+    // The bag: gold, six slots, the shop button.
+    const side = el('div', 'hud-side', bar);
+    const top = el('div', 'hud-goldrow', side);
+    this.gold = el('span', 'hud-gold', top);
+    this.shopBtn = el('button', 'hud-shopbtn', top);
+    this.shopBtn.textContent = 'Shop (B)';
+    this.shopBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.toggleShop();
+    });
+    const grid = el('div', 'hud-bag', side);
+    for (let i = 0; i < INVENTORY_SIZE; i++) {
+      const root = el('button', 'hud-item empty', grid);
+      el('span', 'key', root).textContent = ITEM_KEYS[i]!;
+      const name = el('span', 'name', root);
+      const charges = el('span', 'charges', root);
+      root.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.on.use(i);
+      });
+      root.addEventListener('contextmenu', (ev) => {
+        ev.preventDefault();
+        this.on.sell(i);
+      });
+      this.hoverTip(root, { slot: i });
+      this.bag.push({ root, name, charges });
+    }
+
+    // The shop panel.
+    const shopHead = el('div', 'shop-head', this.shop);
+    el('b', '', shopHead).textContent = 'Shop';
+    this.shopNote = el('span', 'dim', shopHead);
+    const close = el('button', 'shop-close', shopHead);
+    close.textContent = '×';
+    close.addEventListener('click', () => this.toggleShop(false));
+    for (const [tier, label] of TIERS) {
+      el('div', 'shop-tier', this.shop).textContent = label;
+      const row = el('div', 'shop-row', this.shop);
+      for (const key of Object.keys(ITEMS) as ItemKey[]) {
+        const d = itemDef(key);
+        if (d.tier !== tier) continue;
+        const b = el('button', 'shop-item', row);
+        el('span', 'name', b).textContent = d.name;
+        el('span', 'cost', b).textContent = String(d.cost);
+        b.addEventListener('click', () => this.on.buy(key));
+        this.hoverTip(b, { key });
+        this.wares.set(key, b);
+      }
+    }
+    el('div', 'shop-foot dim', this.shop).textContent = 'Click to buy · right-click a bag slot to sell for half · 1-6 use';
+
     // Clicks on the HUD are not orders on the map.
-    for (const ev of ['pointerdown', 'contextmenu'] as const) this.root.addEventListener(ev, (e) => e.stopPropagation());
+    for (const ev of ['pointerdown', 'contextmenu', 'wheel'] as const) {
+      this.root.addEventListener(ev, (e) => e.stopPropagation());
+      this.shop.addEventListener(ev, (e) => e.stopPropagation());
+    }
+    this.shop.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  private hoverTip(at: HTMLElement, what: { slot?: number; key?: ItemKey }): void {
+    at.addEventListener('pointerenter', () => (this.tipItem = { ...what, at }));
+    at.addEventListener('pointerleave', () => {
+      if (this.tipItem?.at === at) this.tipItem = null;
+    });
+  }
+
+  get shopOpen(): boolean {
+    return this.shop.classList.contains('open');
+  }
+
+  toggleShop(open = !this.shopOpen): void {
+    this.shop.classList.toggle('open', open);
+    if (!open && this.tipItem?.key) this.tipItem = null;
   }
 
   toast(text: string): void {
@@ -165,6 +257,49 @@ export class Hud {
       s.plus.style.visibility = can ? 'visible' : 'hidden';
       s.plus.classList.toggle('pulse', this.learning);
     });
+
+    this.gold.textContent = `${p.gold} gold`;
+    this.shopBtn.classList.toggle('here', this.atShop);
+    p.items.forEach((it, i) => {
+      const b = this.bag[i]!;
+      b.root.classList.toggle('empty', !it);
+      if (!it) {
+        b.name.textContent = '';
+        b.charges.textContent = '';
+        b.root.dataset.tier = '';
+        return;
+      }
+      const d = itemDef(it.key);
+      b.name.textContent = initials(d.name);
+      b.charges.textContent = d.maxCharges ? String(it.charges) : '';
+      b.root.dataset.tier = d.tier;
+      b.root.classList.toggle('usable', !!d.use);
+    });
+    if (this.shopOpen) {
+      this.shopNote.textContent = this.atShop ? `${p.gold} gold` : 'Return to your base to buy';
+      const room = p.items.includes(null);
+      for (const [key, b] of this.wares) {
+        const d = itemDef(key);
+        const stacks = !!d.maxCharges && p.items.some((it) => it?.key === key && it.charges < d.maxCharges!);
+        b.classList.toggle('poor', p.gold < d.cost);
+        b.disabled = !this.atShop || p.gold < d.cost || (!room && !stacks);
+      }
+    }
+
+    if (this.tipItem) {
+      const t = this.tipItem, it = t.slot !== undefined ? p.items[t.slot] : null, key = t.key ?? it?.key;
+      if (key) {
+        const d = itemDef(key), r = t.at.getBoundingClientRect();
+        const lines = [`<b>${d.name}</b> <span class="dim">${d.tier} · ${d.cost} gold</span>`, d.blurb];
+        if (it && d.maxCharges) lines.push(`<span class="dim">${it.charges} of ${d.maxCharges} charges</span>`);
+        if (t.slot !== undefined) lines.push(`<span class="dim">${d.use ? `${ITEM_KEYS[t.slot]} or click: use · ` : ''}right-click at base: sell for ${Math.floor(d.cost * Math.max(1, it?.charges ?? 0) * RULES.sellBack)}</span>`);
+        this.tip.innerHTML = lines.join('<br>');
+        this.tip.style.display = 'block';
+        this.tip.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, r.left + r.width / 2 - 140))}px`;
+        this.tip.style.bottom = `${window.innerHeight - r.top + 8}px`;
+        return;
+      }
+    }
 
     if (this.tipSlot >= 0 && p.abilities[this.tipSlot]) {
       const a = p.abilities[this.tipSlot]!, ad = abilityDef(a.key), lvl = Math.max(1, a.level);

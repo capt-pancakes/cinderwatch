@@ -7,6 +7,7 @@ import { ATK_NONE, type Order } from '../state';
 import { abilityDef } from '../../shared/data/abilities';
 import { canLevel, castProblem, heroPlayer } from '../abilities';
 import { findLive } from '../units';
+import { buy, sell, useItem } from '../items';
 import { seen } from '../vision';
 import type { Ctx } from '../world';
 import { clearPath } from './movement';
@@ -17,6 +18,15 @@ export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
   const reject = (reason: string): void => {
     events.push({ t: 'rejected', player, reason });
   };
+
+  // The shop deals with players, not units: a dead hero's player can shop too.
+  if (cmd.t === 'buy' || cmd.t === 'sell') {
+    const p = state.players.find((q) => q.id === player);
+    if (!p) return reject(`no player ${player}`);
+    const why = cmd.t === 'buy' ? buy(ctx, p, cmd.item) : sell(ctx, p, cmd.slot);
+    if (why) reject(why);
+    return;
+  }
 
   const u = findLive(state, cmd.unit);
   if (!u) return reject(`no unit ${cmd.unit}`);
@@ -52,6 +62,13 @@ export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
       break;
     case 'stop':
       break;
+    case 'use': {
+      const p = heroPlayer(ctx, u);
+      if (!p) return reject('only heroes carry items');
+      const why = useItem(ctx, p, u, cmd.slot);
+      if (why) reject(why);
+      return;
+    }
     case 'levelUp': {
       const p = heroPlayer(ctx, u);
       if (!p) return reject('only heroes have abilities');

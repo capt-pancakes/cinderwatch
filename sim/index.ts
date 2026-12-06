@@ -12,6 +12,7 @@ import type { BotLevel } from '../shared/data/bots';
 import { MAX_LEVEL, RULES } from '../shared/data/rules';
 import { hashState } from './hash';
 import { computeVision, isSeen } from './vision';
+import { emptyInventory, passiveGold } from './items';
 import { canSee } from '../shared/vision';
 import { STATE_VERSION, type State } from './state';
 import { applyCommand } from './systems/commands';
@@ -76,7 +77,7 @@ export function createSim(config: SimConfig): Sim {
     units: [],
     projectiles: [],
     players: (config.players ?? [{ id: 0, team: 0 }]).map((p) => ({
-      id: p.id, team: p.team, heroKind: p.hero ?? null, hero: null, respawnAt: null, gold: 0, lastHits: 0, kills: 0, deaths: 0,
+      id: p.id, team: p.team, heroKind: p.hero ?? null, hero: null, respawnAt: null, gold: p.hero ? RULES.startGold : 0, lastHits: 0, kills: 0, deaths: 0, items: emptyInventory(),
       ...startLevel(p.hero ? (p.level ?? 1) : 1, !!p.hero), abilities: p.hero ? freshAbilities(p.hero) : [],
       bot: p.bot ?? null,
     })),
@@ -163,7 +164,7 @@ function wrap(state: State, world: World): Sim {
     projectiles: state.projectiles
       .filter((p) => viewer === undefined || p.team === viewer || canSee(vision[viewer]!, p.x, p.z))
       .map((p) => ({ id: p.id, src: p.src, target: p.target, x: p.x, z: p.z })),
-    players: state.players.map((p) => ({ ...p, abilities: p.abilities.map((a) => ({ ...a })) })),
+    players: state.players.map((p) => ({ ...p, abilities: p.abilities.map((a) => ({ ...a })), items: p.items.map((it) => (it ? { ...it } : null)) })),
     ...(viewer === undefined ? {} : { fog: { ...vision[viewer]!, data: vision[viewer]!.data.slice() } }),
   });
   /** Whether the viewer should hear of an event: it involves something it can see (or saw last tick). */
@@ -180,6 +181,7 @@ function wrap(state: State, world: World): Sim {
       case 'cast': return known(e.src) || at(e.x, e.z);
       case 'impact': return known(e.src) || at(e.x, e.z) || !!e.ids?.some(known);
       case 'gold': return state.players.find((p) => p.id === e.player)?.team === viewer;
+      case 'item': return state.players.find((p) => p.id === e.player)?.team === viewer;
       case 'rejected': case 'victory': return true;
     }
   };
@@ -205,6 +207,7 @@ function wrap(state: State, world: World): Sim {
         updateProjectiles(ctx);
         separate(ctx);
         regen(ctx);
+        passiveGold(ctx);
         tickHeroes(ctx);
         expireSummons(ctx);
         removeDead(state);

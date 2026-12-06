@@ -20,14 +20,16 @@
 
 import { abilityDef, atLevel, type AbilityDef } from '../shared/data/abilities';
 import { BOT_LEVELS, type BotLevel, type BotTuning } from '../shared/data/bots';
+import { itemDef, type ItemKey } from '../shared/data/items';
 import { RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
 import type { Command, CommandEnvelope, PlayerId, PlayerState } from '../shared/protocol';
 import { TICK_RATE } from '../shared/protocol';
 import { rngChance, rngCreate, rngInt } from '../shared/rng';
 import { canLevel } from './abilities';
+import { atShop } from './items';
 import type { BotState, Unit } from './state';
-import { armor, attackDamage, isDisabled, maxHp, maxMana, moveSpeed } from './stats';
+import { armor, attackDamage, attackInterval, isDisabled, maxHp, maxMana, moveSpeed } from './stats';
 import { edgeDist, findLive } from './units';
 import { seen } from './vision';
 import type { Ctx } from './world';
@@ -39,7 +41,7 @@ const TOWER_PAD = 1.5;
 
 /** A bot for `player`, playing `lane` (mid, by default: the middle lane of however many the map has). */
 export function newBot(seed: number, player: PlayerId, level: BotLevel, lane: number): BotState {
-  return { player, level, rng: rngCreate((seed * 31 + player * 7919 + 17) >>> 0), next: 1 + player, lane, retreating: false };
+  return { player, level, rng: rngCreate((seed * 31 + player * 7919 + 17) >>> 0), next: 1 + player, lane, retreating: false, built: 0 };
 }
 
 /** The commands every bot whose turn it is to think gives this tick. */
@@ -111,9 +113,10 @@ function look(ctx: Ctx, b: BotState, t: BotTuning, p: PlayerState, me: Unit): Vi
 // ------------------------------------------------------------------ decisions
 
 function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] {
-  const out: Command[] = learn(p);
+  const out: Command[] = [...learn(p), ...shop(ctx, b, p)];
   const me = p.hero === null ? undefined : findLive(ctx.state, p.hero);
   if (!me || isDisabled(me)) return out;
+  out.push(...drink(p, me));
   // Don't interrupt a cast already under way.
   if (me.castT > 0 || me.orders[0]?.t === 'cast') return out;
 
@@ -176,6 +179,62 @@ function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] 
 
   // 10. Hold a position behind our wave.
   return act(position(v));
+}
+
+/** What each hero buys, in order. Consumables come first; the rest stay. */
+const BUILDS: Record<string, readonly ItemKey[]> = {
+  warden: ['salve', 'swiftBoots', 'cuirass', 'rubyCharm', 'ironBlade', 'wardplate', 'emberBlade', 'bloodheart'],
+  stormcaller: ['clarity', 'salve', 'swiftBoots', 'sapphire', 'rubyCharm', 'stormcrown', 'bloodheart', 'windTreads'],
+};
+const DEFAULT_BUILD: readonly ItemKey[] = ['salve', 'swiftBoots', 'rubyCharm', 'cuirass', 'ironBlade', 'wardplate', 'bloodheart', 'emberBlade'];
+
+/**
+ * At the shop with gold to spare: the next item of the build. A full
+ * inventory makes room by selling the cheapest basic item (or a spent stack
+ * of consumables) for an advanced one.
+ */
+function shop(ctx: Ctx, b: BotState, p: PlayerState): Command[] {
+  const build = BUILDS[p.heroKind ?? ''] ?? DEFAULT_BUILD;
+  if (p.hero === null || b.built >= build.length || !atShop(ctx, p)) return [];
+  const key = build[b.built]!, def = itemDef(key);
+  const out: Command[] = [];
+  let gold = p.gold;
+  if (!p.items.includes(null) && !(def.maxCharges && p.items.some((it) => it?.key === key && it.charges < def.maxCharges!))) {
+    if (def.tier === 'consumable') {
+      b.built++; // No room: skip it.
+      return [];
+    }
+    let slot = -1, worth = Infinity;
+    p.items.forEach((it, i) => {
+      if (!it) return;
+      const d = itemDef(it.key);
+      const w = d.tier === 'advanced' ? Infinity : d.cost * Math.max(1, it.charges);
+      if (w < worth) {
+        slot = i;
+        worth = w;
+      }
+    });
+    if (slot < 0) return [];
+    const sold = p.items[slot]!;
+    gold += Math.floor(itemDef(sold.key).cost * Math.max(1, sold.charges) * RULES.sellBack);
+    if (gold < def.cost) return [];
+    out.push({ t: 'sell', slot });
+  }
+  if (gold < def.cost) return out;
+  out.push({ t: 'buy', item: key });
+  b.built++;
+  return out;
+}
+
+/** Drink a salve when hurt, a clarity when low on mana; one of each at a time. */
+function drink(p: PlayerState, me: Unit): Command[] {
+  const out: Command[] = [];
+  const has = (k: string) => me.buffs.some((x) => x.key === k);
+  const slot = (k: string) => p.items.findIndex((it) => it?.key === k);
+  const s = slot('salve'), c = slot('clarity');
+  if (s >= 0 && !has('salve') && me.hp / maxHp(me) < 0.55) out.push({ t: 'use', unit: me.id, slot: s });
+  if (c >= 0 && !has('clarity') && maxMana(me) > 0 && me.mana / maxMana(me) < 0.4) out.push({ t: 'use', unit: me.id, slot: c });
+  return out;
 }
 
 /** Spend skill points: the ultimate whenever possible, otherwise the lowest-levelled basic ability. */
@@ -247,7 +306,7 @@ function burst(v: View, target: Unit): number {
 /** Damage per second `a` deals to `b` with its attacks. */
 function attackDps(a: Unit, b: Unit): number {
   const atk = unitDef(a.kind).attack;
-  return atk ? (attackDamage(a, b) * armorMultiplier(armor(b))) / atk.interval : 0;
+  return atk ? (attackDamage(a, b) * armorMultiplier(armor(b))) / attackInterval(a) : 0;
 }
 
 /** The spells a hero has ready (learned, off cooldown, affordable), with their level. */

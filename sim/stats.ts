@@ -9,35 +9,45 @@ const grown = (u: Unit, base: number, per: number): number => base + per * Math.
 
 export function maxHp(u: Unit): number {
   const def = unitDef(u.kind);
-  return def.hero ? grown(u, def.hp, def.hero.growth.hp) : def.hp * u.power;
+  return def.hero ? grown(u, def.hp, def.hero.growth.hp) + (u.gear?.hp ?? 0) : def.hp * u.power;
 }
 
 export function maxMana(u: Unit): number {
   const h = unitDef(u.kind).hero;
-  return h ? grown(u, h.mana, h.growth.mana) : 0;
+  return h ? grown(u, h.mana, h.growth.mana) + (u.gear?.mana ?? 0) : 0;
 }
 
 export function hpRegen(u: Unit): number {
   const def = unitDef(u.kind);
-  return def.hero ? grown(u, def.regen, def.hero.growth.regen) : def.regen;
+  return def.hero ? grown(u, def.regen, def.hero.growth.regen) + (u.gear?.regen ?? 0) : def.regen;
 }
 
 export function manaRegen(u: Unit): number {
   const h = unitDef(u.kind).hero;
-  return h ? grown(u, h.manaRegen, h.growth.manaRegen) : 0;
+  return h ? grown(u, h.manaRegen, h.growth.manaRegen) + (u.gear?.manaRegen ?? 0) : 0;
 }
+
+/** Seconds between attacks: attack speed shortens it, down to the swing itself. */
+export function attackInterval(u: Unit): number {
+  const a = unitDef(u.kind).attack;
+  if (!a) return Infinity;
+  return Math.max(a.windup + a.backswing, a.interval / (1 + (u.gear?.attackSpeed ?? 0)));
+}
+
+/** Abilities' damage multiplier. */
+export const spellAmp = (u: Unit): number => 1 + (u.gear?.spellAmp ?? 0);
 
 /** Damage per blow; against `target` if given (creeps do less to structures). */
 export function attackDamage(u: Unit, target?: Unit): number {
   const def = unitDef(u.kind), base = def.attack?.damage ?? 0;
-  if (def.hero) return grown(u, base, def.hero.growth.damage);
+  if (def.hero) return grown(u, base, def.hero.growth.damage) + (u.gear?.damage ?? 0);
   const siege = target && def.category === 'creep' && unitDef(target.kind).category === 'structure' ? RULES.creepVsStructure : 1;
   return base * u.power * siege;
 }
 
 export function armor(u: Unit): number {
   const def = unitDef(u.kind);
-  let a = def.hero ? grown(u, def.armor, def.hero.growth.armor) : def.armor;
+  let a = def.hero ? grown(u, def.armor, def.hero.growth.armor) + (u.gear?.armor ?? 0) : def.armor;
   for (const b of u.buffs) if (b.key === 'bulwark') a += b.value;
   return a;
 }
@@ -46,7 +56,7 @@ export function armor(u: Unit): number {
 export function moveSpeed(u: Unit): number {
   let slow = 0;
   for (const b of u.buffs) if (b.key === 'slow') slow = Math.max(slow, b.value);
-  return unitDef(u.kind).speed * (1 - slow);
+  return (unitDef(u.kind).speed + (u.gear?.speed ?? 0)) * (1 - slow);
 }
 
 /** Stunned, or being thrown or charging: it can't act on its own this tick. */

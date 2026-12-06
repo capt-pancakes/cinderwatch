@@ -237,6 +237,18 @@ export class World {
     }
   }
 
+  /** The player's own shop and bag: a sound, and a glow on the hero for a used item. */
+  itemFx(action: 'buy' | 'sell' | 'use', at?: { x: number; z: number }, color: [number, number, number] = [0.5, 1.6, 0.6]): void {
+    const E = this.E;
+    if (action === 'buy') E.sfx('coin', E.CAM.x, E.CAM.z, 0.8, 0.9);
+    else if (action === 'sell') E.sfx('sell', E.CAM.x, E.CAM.z, 0.8);
+    else if (at) {
+      const y = this.heightAt(at.x, at.z);
+      for (let i = 0; i < 16; i++) E.fxPart(at.x + E.rr(-0.5, 0.5), y + E.rr(0.2, 1.4), at.z + E.rr(-0.5, 0.5), 0, E.rr(0.8, 2), 0, E.rr(0.5, 0.9), 0.05, color[0], color[1], color[2], { drag: 1 });
+      E.sfx('ignite', at.x, at.z, 0.5, 0.8);
+    }
+  }
+
   private kill(id: EntityId): void {
     const E = this.E, last = this.lastSeen.get(id);
     const uv = this.units.get(id);

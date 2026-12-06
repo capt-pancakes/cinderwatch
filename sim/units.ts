@@ -6,7 +6,7 @@ import type { DamageKind, EntityId, PlayerId, PlayerState, SimEvent, Team, UnitT
 import { NEUTRAL, TICK_RATE } from '../shared/protocol';
 import { forNear } from './spatial';
 import { ATK_NONE, type Order, type State, type Unit } from './state';
-import { armor, hpRegen, maxHp, maxMana } from './stats';
+import { armor, hpRegen, maxHp, maxMana, spellAmp } from './stats';
 import { seen } from './vision';
 import type { Ctx } from './world';
 
@@ -131,6 +131,11 @@ export interface Attacker {
  */
 export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind: DamageKind, over = false): void {
   if (dst.dead || ctx.invulnerable.has(dst.id)) return;
+  // Abilities deal magic damage: items with spell damage add to it.
+  if (kind === 'magic') {
+    const caster = findUnit(ctx.state, src.id);
+    if (caster?.gear) raw *= spellAmp(caster);
+  }
   let amount = kind === 'physical' ? raw * armorMultiplier(armor(dst)) : raw;
   let absorbed = 0;
   const shield = dst.buffs.find((b) => b.key === 'shield');

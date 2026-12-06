@@ -29,7 +29,12 @@ export type Command =
   | { t: 'stop'; unit: EntityId }
   | { t: 'hold'; unit: EntityId }
   /** Spend a skill point on the ability in `slot` (0-3: Q, W, E, R). */
-  | { t: 'levelUp'; unit: EntityId; slot: number };
+  | { t: 'levelUp'; unit: EntityId; slot: number }
+  /** Shop: buy an item, or sell the one in an inventory slot (at your base, or while dead). */
+  | { t: 'buy'; item: string }
+  | { t: 'sell'; slot: number }
+  /** Use the item in an inventory slot (0-5), if it has a use. */
+  | { t: 'use'; unit: EntityId; slot: number };
 
 /** A command as the backend receives it: who sent it. */
 export interface CommandEnvelope {
@@ -58,6 +63,7 @@ export type SimEvent =
   | { t: 'buff'; dst: EntityId; buff: string; on: boolean }
   | { t: 'gold'; player: PlayerId; amount: number; x: number; z: number }
   | { t: 'level'; id: EntityId; level: number }
+  | { t: 'item'; player: PlayerId; item: string; action: 'buy' | 'sell' | 'use' }
   | { t: 'rejected'; player: PlayerId; reason: string }
   | { t: 'victory'; team: Team };
 
@@ -116,6 +122,12 @@ export interface AbilityState {
   cd: number;
 }
 
+export interface ItemState {
+  key: string;
+  /** Consumables: how many are left. */
+  charges: number;
+}
+
 export interface PlayerState {
   id: PlayerId;
   team: Team;
@@ -137,6 +149,8 @@ export interface PlayerState {
   points: number;
   /** The hero's abilities, in slot order Q, W, E, R. */
   abilities: AbilityState[];
+  /** Inventory: INVENTORY_SIZE slots, empty ones null. Kept through death. */
+  items: (ItemState | null)[];
   /** A bot's difficulty, or null for a person. */
   bot: BotLevel | null;
 }

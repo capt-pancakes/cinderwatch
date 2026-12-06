@@ -7,10 +7,12 @@
 //   A, then left-click    attack-move     S stop    H hold    Shift queue
 //   Q W E R               cast (aim with the mouse, left-click to fire, right-click or Esc to cancel)
 //   L, then Q W E R       learn an ability (or click its +)
+//   1-6                   use an item       B   the shop (at your base)     Right-click a bag slot: sell
 //   Space                 follow hero     Wheel     zoom      Screen edge / middle-drag: pan
 //   F5                    restart
 
 import { abilityDef, atLevel } from '../shared/data/abilities';
+import { itemDef } from '../shared/data/items';
 import { BOT_LEVELS, isBotLevel, type BotLevel } from '../shared/data/bots';
 import { RULES } from '../shared/data/rules';
 import { unitDef, UNITS } from '../shared/data/units';
@@ -21,7 +23,7 @@ import { createBridge, type Bridge } from './bridge';
 import { demoScenario } from './demo';
 import { Minimap } from './minimap';
 import { World, type DrawProjectile, type DrawUnit } from './engine/world';
-import { Hud, KEYS, pickHero } from './hud';
+import { Hud, ITEM_KEYS, KEYS, pickHero } from './hud';
 
 const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
 const seed = Number(hash.get('seed')) || 1 + Math.floor(Math.random() * 9000);
@@ -60,6 +62,11 @@ bridge.onTick((snap, events) => {
   for (const e of events) {
     world.event(e);
     if (e.t === 'rejected' && e.player === 0) hud.toast(e.reason);
+    if (e.t === 'item' && e.player === 0) {
+      const h = snap.units.find((u) => u.id === me?.hero);
+      world.itemFx(e.action, h, e.item === 'clarity' ? [0.5, 0.9, 2] : [0.5, 1.6, 0.6]);
+      if (e.action === 'buy') hud.toast(`Bought ${itemDef(e.item).name}`);
+    }
     // Your gold, where it was earned: a last hit, a kill.
     if (e.t === 'gold' && e.player === 0) world.float(e.x, e.z, `+${e.amount}`, '#ffd04a', e.amount >= 100);
     if (e.t === 'level' && e.id === me?.hero) {
@@ -125,7 +132,28 @@ const send = (cmd: Command): void => bridge.send(cmd);
 const hud = new Hud({
   cast: (slot) => pressAbility(slot, false),
   learn: (slot) => learn(slot),
+  use: (slot) => useItem(slot),
+  sell: (slot) => {
+    if (!cur.players[0]?.items[slot]) return;
+    if (!atShop()) return hud.toast('Return to your base to sell');
+    send({ t: 'sell', slot });
+  },
+  buy: (item) => send({ t: 'buy', item }),
 });
+
+/** Whether the player can shop: its hero dead, or near its base (as the backend decides). */
+function atShop(): boolean {
+  const p = cur.players[0], hero = myHero(), home = bridge.map.spawns[p?.team ?? 0];
+  if (!hero || !home) return true;
+  return Math.hypot(hero.x - home.x, hero.z - home.z) <= RULES.shopRadius;
+}
+
+function useItem(slot: number): void {
+  const it = cur.players[0]?.items[slot], hero = myHero();
+  if (!it || !hero) return;
+  if (!itemDef(it.key).use) return hud.toast(`${itemDef(it.key).name} is always on`);
+  send({ t: 'use', unit: hero.id, slot });
+}
 
 const minimap = new Minimap(bridge.map, {
   look(x, z) {
@@ -259,7 +287,11 @@ window.addEventListener('blur', () => {
 window.addEventListener('keydown', (ev) => {
   const hero = myHero(), k = ev.key.toLowerCase();
   if (k === ' ') cam.follow = true;
+  if (k === 'b' && !ev.repeat) hud.toggleShop();
+  const item = ITEM_KEYS.indexOf(ev.key as (typeof ITEM_KEYS)[number]);
+  if (item >= 0 && !ev.repeat) return useItem(item);
   if (k === 'escape') {
+    hud.toggleShop(false);
     attackMode = false;
     aiming = -1;
     learning = false;
@@ -341,6 +373,7 @@ function frame(now: number): void {
   world.draw(dt, units, projectiles, cam);
   minimap.draw(units, cur.players[0]?.team ?? 0, cur.players[0]?.hero ?? null, world.fogShown, [world.groundAt(0, 0), world.groundAt(w, 0), world.groundAt(w, h), world.groundAt(0, h)]);
   hud.aiming = aiming;
+  hud.atShop = atShop();
   hud.learning = learning;
   hud.update(dt, cur.players[0], cur.units.find((u) => u.id === cur.players[0]?.hero), cur.tick);
 
@@ -361,7 +394,7 @@ function frame(now: number): void {
     : '';
   status.textContent =
     `${clock} · gold ${me?.gold ?? 0} · last hits ${me?.lastHits ?? 0}${score} · next wave in ${Math.ceil((nextWave - cur.tick) / TICK_RATE)} s${heroLine}${points}` +
-    `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom · Middle-drag: pan` +
+    `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · 1-6 items · B shop · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom · Middle-drag: pan` +
     (cur.winner === null ? '' : '\nReload the page to play again.');
 }
 // `#ff=seconds`: fast-forward the match before the first frame (local backend only), for screenshots.

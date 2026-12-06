@@ -41,6 +41,13 @@ export const RULES = {
   /** Units near their own base heal this fraction of max health per second. */
   fountainRadius: 9,
   fountainHeal: 0.06,
+  /** The shop: heroes this close to their base can buy and sell (and the dead can, anywhere). */
+  shopRadius: 10,
+  /** Gold each player starts with, and earns every second just for playing. */
+  startGold: 500,
+  goldPerSecond: 2,
+  /** Selling gives back this fraction of the price. */
+  sellBack: 0.5,
   /**
    * When a hero is ordered to attack an enemy hero, the victim's creeps this
    * close to the victim turn on the attacker. Auto-attacks don't count.
