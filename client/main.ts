@@ -91,7 +91,7 @@ bridge.onTick((snap, events) => {
     // A camp cleared: our hero's new buff, or news of a teammate taking a patrol.
     if (e.t === 'camp' && e.team === me?.team) {
       if (e.player === me.id && e.buff) hud.toast(`${BUFF_NAMES[e.buff] ?? e.buff}, for ${RULES.campBuffs.duration} s`);
-      else if (!!bridge.map.camps?.[e.camp]?.path) hud.announce('Your side cleared a patrol', '#9be07a');
+      else if (bridge.map.camps?.[e.camp]?.path) hud.announce('Your side cleared a patrol', '#9be07a');
     }
     // Our side's Commander sent a wave.
     if (e.t === 'wave' && e.team === me?.team) {
