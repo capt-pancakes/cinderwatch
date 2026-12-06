@@ -9,6 +9,7 @@ import { TICK_RATE, type SimEvent } from '../shared/protocol';
 import { createSim, type Sim, type SimConfig } from './index';
 import type { State, Unit } from './state';
 import { attackDamage, maxHp } from './stats';
+import { spawnUnit } from './units';
 import { nextWaveTick } from './waves';
 
 const S = (sim: Sim) => sim.state as State;
@@ -175,5 +176,29 @@ describe('3v3', () => {
       }
     }
     expect(checked).toBeGreaterThan(60);
+  });
+});
+
+describe('bot buyback', () => {
+  it('buys back when its base is under attack and the wait is long, not otherwise', () => {
+    const setup = (attack: boolean) => {
+      const sim = createSim({ seed: 2, map: mobaMap(2), players: [{ id: 0, team: 0, hero: 'warden', bot: 'normal' }], units: [] });
+      const st = S(sim), p = st.players[0]!;
+      hero(sim)!.dead = true;
+      sim.step();
+      p.respawnAt = st.tick + 40 * TICK_RATE;
+      p.gold = 2000;
+      if (attack) {
+        const core = st.units.find((u) => u.kind === 'core' && u.team === 0)!;
+        for (let i = 0; i < 4; i++) spawnUnit(st, { kind: 'footman', team: 1, x: core.x + 5 + i, z: core.z - 5, orders: [{ t: 'hold' }] }, []);
+      }
+      const events = run(sim, 2);
+      return { p, events };
+    };
+    const calm = setup(false);
+    expect(calm.events.some((e) => e.t === 'buyback')).toBe(false);
+    const pressed = setup(true);
+    expect(pressed.events.some((e) => e.t === 'buyback')).toBe(true);
+    expect(pressed.p.hero).not.toBeNull();
   });
 });

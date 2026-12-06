@@ -21,6 +21,7 @@ import { TICK_RATE } from '../shared/protocol';
 import type { Command, Snapshot, UnitState } from '../shared/protocol';
 import { createBridge, type Bridge } from './bridge';
 import { demoScenario } from './demo';
+import { BIOMES } from './biomes';
 import { Minimap } from './minimap';
 import { World, type DrawProjectile, type DrawUnit } from './engine/world';
 import { Hud, ITEM_KEYS, KEYS, pickHero, showSummary } from './hud';
@@ -39,7 +40,10 @@ const askedBot = hash.get('bot');
 const botArg: BotLevel | null = askedBot === 'none' ? null : isBotLevel(askedBot) ? askedBot : 'normal';
 const asked = hash.get('hero');
 const sizeArg: 1 | 3 = hash.get('size') === '3' ? 3 : 1;
-const pick = isHero(asked) ? { hero: asked, bot: botArg, size: sizeArg } : await pickHero(botArg, sizeArg);
+// `#biome=0..4` picks the map's look (see client/biomes.ts); random otherwise.
+const biomeArg = hash.has('biome') ? Math.max(0, Math.min(BIOMES.length - 1, Math.floor(Number(hash.get('biome')) || 0))) : null;
+const pick = isHero(asked) ? { hero: asked, bot: botArg, size: sizeArg, biome: biomeArg } : await pickHero(botArg, sizeArg, biomeArg);
+const biome = pick.biome ?? seed % BIOMES.length;
 const heroKind = pick.hero;
 const heroes = Object.keys(UNITS).filter(isHero);
 const foeKind = isHero(hash.get('foe')) ? hash.get('foe')! : (heroes.find((k) => k !== heroKind) ?? heroKind);
@@ -48,7 +52,7 @@ const bridge: Bridge = await createBridge(
   demoScenario({ seed, hero: heroKind, level: Number(hash.get('level')) || 1, bot: pick.bot, foe: foeKind, size: pick.size, oneLane: hash.get('map') === 'lane' }),
   hash.get('worker') === '1',
 );
-const world = new World(bridge.map, Number(hash.get('biome')) || 0);
+const world = new World(bridge.map, biome);
 world.setFog(bridge.snapshot.fog);
 
 // --------------------------------------------------- snapshots and events
@@ -62,6 +66,12 @@ bridge.onTick((snap, events) => {
   for (const e of events) {
     world.event(e);
     if (e.t === 'rejected' && e.player === 0) hud.toast(e.reason);
+    if (e.t === 'buyback') {
+      const p = snap.players.find((q) => q.id === e.player);
+      if (e.player === me?.id) hud.toast(`Bought back for ${e.cost} gold`);
+      else if (p?.heroKind) hud.announce(`${p.team === me?.team ? 'Your' : 'The enemy'} ${unitDef(p.heroKind).name} bought back`, p.team === me?.team ? '#9be07a' : '#e0603a');
+      world.itemFx('buy');
+    }
     if (e.t === 'boss') {
       const ours = e.team === me?.team;
       if (e.action === 'spawn') hud.announce('The Frost Jotun wakes in the river', '#9ec4ff');
@@ -146,6 +156,7 @@ const hud = new Hud({
     send({ t: 'sell', slot });
   },
   buy: (item) => send({ t: 'buy', item }),
+  buyback: () => send({ t: 'buyback' }),
 });
 
 /** Whether the player can shop: its hero dead, or near its base (as the backend decides). */
@@ -162,7 +173,7 @@ function useItem(slot: number): void {
   send({ t: 'use', unit: hero.id, slot });
 }
 
-const minimap = new Minimap(bridge.map, {
+const minimap = new Minimap(bridge.map, BIOMES[biome]!.minimap, {
   look(x, z) {
     cam.x = x;
     cam.z = z;

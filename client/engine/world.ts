@@ -158,7 +158,7 @@ export class World {
   /** Fog of war: the latest from the backend, and what is drawn, easing toward it. */
   private fog: { want: Uint8Array; shown: Float32Array; tex: THREE.DataTexture; grid: FogState } | null = null;
 
-  constructor(map: MapSpec, biome = 0) {
+  constructor(map: MapSpec, private readonly biome = 0) {
     const E = (this.E = createLegacyEngine({ UI: {} }));
     this.map = map;
     E.initRenderer();
@@ -484,7 +484,7 @@ export class World {
     const e: Rig = { x: u.x, y: 0, z: u.z, yaw: u.facing, ph: E.rnd() * 6, mv: 0, atk: -1, flash: 0, flinch: 0, scale: 0.9, tint: null, weapon: null, wScale: 1, shield: null };
     const beast = BEASTS[u.kind];
     if (beast) {
-      Object.assign(e, { scale: beast.scale, tint: beast.tint, heavy: u.kind === 'golem' || u.kind === 'jotun' });
+      Object.assign(e, { scale: beast.scale, tint: this.beastTint(u.kind), heavy: u.kind === 'golem' || u.kind === 'jotun' });
       if (u.kind === 'jotun') Object.assign(e, { weapon: I.iceclub, wScale: 1.3 });
     } else if (u.kind === 'ranger') {
       Object.assign(e, { scale: 1.12, bow: true, draw: 0, pitch: 0, hood: true, tint: [0.98, 1.22, 0.86] });
@@ -787,7 +787,13 @@ export class World {
     if (v.kind === 'guard') return [1.2, 1.08, 0.82];
     if (v.hero) return [1.08, 1, 0.9];
     if (v.kind === 'archer' && v.team === 0) return [1, 0.9, 0.7];
-    return BEASTS[v.kind]?.tint ?? null;
+    return this.beastTint(v.kind);
+  }
+
+  /** A jungle creature's colouring: the biome's, if it has one for the kind (white wolves in the snow). */
+  private beastTint(kind: string): number[] | null {
+    const t = (this.E.BIOMES[this.biome]?.tints as Record<string, number[]> | undefined)?.[kind];
+    return t ?? BEASTS[kind]?.tint ?? null;
   }
 
   /** What a unit's buffs look like. */

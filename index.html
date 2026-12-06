@@ -21,7 +21,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 .hud{position:fixed;left:0;right:0;bottom:10px;display:flex;justify-content:center;pointer-events:none;font:12px/1.3 ui-monospace,Menlo,Consolas,monospace;color:#e6dcc4}
 .hud-bar{display:flex;gap:10px;align-items:flex-end;padding:8px 10px;background:rgba(8,9,13,.82);border:1px solid #3a3226;box-shadow:0 0 0 1px #000,0 6px 18px rgba(0,0,0,.6);pointer-events:auto}
 .hud-portrait{width:210px;display:flex;flex-direction:column;gap:4px}
-.hud-portrait.dead{opacity:.6}
+.hud-portrait.dead .hud-meter,.hud-portrait.dead .hud-head,.hud-portrait.dead .hud-xp{opacity:.6}
+.hud-rebuy{margin-top:2px;padding:3px 6px;border:1px solid #c9963a;background:#2a2112;color:#ffd27a;font:11px ui-monospace,monospace;cursor:pointer;box-shadow:0 0 6px rgba(255,176,64,.35)}
+.hud-rebuy:disabled{border-color:#4a3e2a;background:#15120d;color:#8a7c60;box-shadow:none;cursor:default}
 .hud-head{display:flex;justify-content:space-between;align-items:baseline}
 .hud-name{font-weight:700;color:#e8b04a;letter-spacing:.06em}
 .hud-level{color:#c9bfa6}

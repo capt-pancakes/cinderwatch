@@ -1,8 +1,8 @@
 // Creep waves, and heroes coming back from the dead.
 
-import { RULES } from '../shared/data/rules';
+import { buybackCost, RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
-import { NEUTRAL, TICK_RATE, type Team } from '../shared/protocol';
+import { NEUTRAL, TICK_RATE, type PlayerState, type Team } from '../shared/protocol';
 import { rngRange } from '../shared/rng';
 import { refreshGear } from './items';
 import { spawnUnit } from './units';
@@ -83,6 +83,28 @@ export function respawnHeroes(ctx: Ctx): void {
     p.respawnAt = null;
     spawnHero(ctx, p.id);
   }
+}
+
+/** Why the player can't buy back now, or null. */
+export function buybackProblem(ctx: Ctx, p: PlayerState): string | null {
+  const { state } = ctx;
+  if (!p.heroKind || p.respawnAt === null || p.hero !== null) return 'your hero is alive';
+  if (state.tick < p.buybackAt) return `buyback is ready in ${Math.ceil((p.buybackAt - state.tick) / TICK_RATE)} s`;
+  if (p.gold < buybackCost(p.level, state.tick)) return 'not enough gold';
+  return null;
+}
+
+/** Pay to bring a dead hero back at once. */
+export function buyback(ctx: Ctx, p: PlayerState): string | null {
+  const why = buybackProblem(ctx, p);
+  if (why) return why;
+  const { state } = ctx, cost = buybackCost(p.level, state.tick);
+  p.gold -= cost;
+  p.respawnAt = null;
+  p.buybackAt = state.tick + Math.round(RULES.buyback.cooldown * TICK_RATE);
+  ctx.events.push({ t: 'buyback', player: p.id, cost });
+  spawnHero(ctx, p.id);
+  return null;
 }
 
 export function spawnHero(ctx: Ctx, playerId: number): void {

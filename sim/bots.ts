@@ -22,10 +22,10 @@
 import { abilityDef, atLevel, type AbilityDef } from '../shared/data/abilities';
 import { BOT_LEVELS, type BotLevel, type BotTuning } from '../shared/data/bots';
 import { itemDef, type ItemKey } from '../shared/data/items';
-import { RULES } from '../shared/data/rules';
+import { buybackCost, RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
 import type { Command, CommandEnvelope, PlayerId, PlayerState } from '../shared/protocol';
-import { TICK_RATE } from '../shared/protocol';
+import { NEUTRAL, TICK_RATE } from '../shared/protocol';
 import { rngChance, rngCreate, rngInt } from '../shared/rng';
 import { canLevel } from './abilities';
 import { BOSS } from './boss';
@@ -34,6 +34,7 @@ import type { BotState, Unit } from './state';
 import { armor, attackDamage, attackInterval, isDisabled, maxHp, maxMana, moveSpeed } from './stats';
 import { edgeDist, findLive } from './units';
 import { seen } from './vision';
+import { buybackProblem } from './waves';
 import type { Ctx } from './world';
 
 /** How far a bot looks around itself for units. */
@@ -115,7 +116,7 @@ function look(ctx: Ctx, b: BotState, t: BotTuning, p: PlayerState, me: Unit): Vi
 // ------------------------------------------------------------------ decisions
 
 function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] {
-  const out: Command[] = [...learn(p), ...shop(ctx, b, p)];
+  const out: Command[] = [...learn(p), ...shop(ctx, b, p), ...rebuy(ctx, p)];
   const me = p.hero === null ? undefined : findLive(ctx.state, p.hero);
   if (!me || isDisabled(me)) return out;
   out.push(...drink(p, me));
@@ -231,6 +232,25 @@ function shop(ctx: Ctx, b: BotState, p: PlayerState): Command[] {
   out.push({ t: 'buy', item: key });
   b.built++;
   return out;
+}
+
+/** How long a wait for respawn a bot won't sit through while its base is under attack. */
+const BUYBACK_WAIT = 15;
+
+/** Dead, with a long wait, while enemies are at our base: buy back, if there's gold to spare. */
+function rebuy(ctx: Ctx, p: PlayerState): Command[] {
+  const { state } = ctx;
+  if (p.respawnAt === null || p.hero !== null || (p.respawnAt - state.tick) / TICK_RATE < BUYBACK_WAIT) return [];
+  if (buybackProblem(ctx, p) || p.gold < buybackCost(p.level, state.tick) + 150) return [];
+  const core = state.units.find((u) => u.kind === 'core' && u.team === p.team && !u.dead);
+  if (!core) return [];
+  let threat = 0;
+  for (const u of state.units) {
+    if (u.dead || u.team === p.team || u.team === NEUTRAL || !seen(ctx, p.team, u)) continue;
+    if (Math.hypot(u.x - core.x, u.z - core.z) > 25) continue;
+    threat += unitDef(u.kind).category === 'hero' ? 3 : 1;
+  }
+  return threat >= 4 ? [{ t: 'buyback' }] : [];
 }
 
 /** Drink a salve when hurt, a clarity when low on mana; one of each at a time. */

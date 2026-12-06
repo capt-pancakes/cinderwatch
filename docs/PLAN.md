@@ -414,6 +414,21 @@ Part 4, a third hero, is done:
   - The hero picker shows all three heroes. In 3v3, each side's three heroes all differ.
 - **Balance (bot vs bot, one lane, 6 seeds each way):** the Ranger beats the Warden (5 wins, 7 draws at 30 minutes). The Stormcaller beats the Ranger (8–2). A first tuning; playtesting will decide.
 
+Part 5, buyback and map themes, is done:
+- **Buyback:** a dead hero's player can pay to bring it back at once, at its base.
+  - The price is 100 + 25 per hero level + 10 per minute of the match (`buybackCost`, shared so the HUD can show it).
+  - Afterwards, buyback waits 4 minutes before it can be used again.
+  - `{ t: 'buyback' }` is a player command. Everyone hears of a buyback.
+- **Bots buy back** when the respawn wait is over 15 s, they can spare the gold (150 over the price), and enemies are at their core (a hero counts as three creeps; four creeps' worth is enough).
+- **Frontend:**
+  - While dead, a button under the portrait shows the price, or how long until buyback is ready.
+  - A news line reports anyone else's buyback.
+- **Map themes:** the five biomes (Ashen Pass, Frostfall, Mirefen, Emberscar, Duskmesa) are a picker choice, or random (the default). They change only the look:
+  - terrain colours, trees, water (lava in Emberscar), weather, light and mist;
+  - the minimap's colours;
+  - the jungle creatures' colouring (white wolves and blue golems in Frostfall, for example).
+  - `#biome=0..4` still picks one directly.
+
 ### Later: Multiplayer
 - Run `sim/` on a Node server behind a `WebSocketBridge`.
 - Send snapshot diffs.

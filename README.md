@@ -4,7 +4,7 @@ A single-player MOBA, in progress, built on the renderer, models and sound of th
 
 The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The original tower defense is kept, still playable, in [`legacy/`](legacy/README.md).
 
-**Status: milestone M5 in progress: items and a shop, a boss, a third hero and a match summary are in. Play 1v1 against a bot, or 3v3 with two bot allies, on the full map.** Pick the Warden, the Stormcaller or the Ranger, the match size and the bots' difficulty (easy, normal or hard), then fight it out across three lanes, a river and a jungle. Creep waves come from both bases, each lane has two towers per side, and each side has a core. Neutral camps of wolves, spiders and golems fight back when attacked. There are last-hit and jungle gold, levels up to 12, four abilities per hero, and a shop at your base with 14 items. A Frost Jotun wakes by the river at 4:00: slay it for gold and a buff for your whole side. You only see what your side's units can see; the rest is fog, and a minimap shows the whole map. Everything is drawn with the Cinderwatch renderer. Destroy the enemy core.
+**Status: milestone M5 in progress: items and a shop, a boss, a third hero, buyback, five map themes and a match summary are in. Play 1v1 against a bot, or 3v3 with two bot allies, on the full map.** Pick the Warden, the Stormcaller or the Ranger, the match size and the bots' difficulty (easy, normal or hard), then fight it out across three lanes, a river and a jungle. Creep waves come from both bases, each lane has two towers per side, and each side has a core. Neutral camps of wolves, spiders and golems fight back when attacked. There are last-hit and jungle gold, levels up to 12, four abilities per hero, and a shop at your base with 14 items. A Frost Jotun wakes by the river at 4:00: slay it for gold and a buff for your whole side. You only see what your side's units can see; the rest is fog, and a minimap shows the whole map. Everything is drawn with the Cinderwatch renderer. Destroy the enemy core.
 
 | Input | Action |
 | --- | --- |
@@ -22,6 +22,7 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | `B`, or the Shop button | Open the shop (buy at your base, or while dead) |
 | `1`–`6`, or click a bag slot | Use an item |
 | Right-click a bag slot | Sell it for half (at your base) |
+| "Buy back now", while dead | Pay to come back at once (then wait 4 minutes to do it again) |
 
 ## Layout
 

@@ -13,10 +13,16 @@ export interface MinimapActions {
 
 /** CSS pixels. */
 const SIZE = 196;
-const COL = {
-  ground: '#2b3326', tree: '#1a2316', road: '#8c7c5f', river: '#3f6690', camp: '#b49a6a',
-  ally: '#7fb6ea', me: '#9be07a', foe: '#e0603a', neutral: '#c9b98a', view: 'rgba(240,232,210,0.85)',
-};
+/** Colours that don't change with the map's look. */
+const COL = { camp: '#b49a6a', ally: '#7fb6ea', me: '#9be07a', foe: '#e0603a', neutral: '#c9b98a', view: 'rgba(240,232,210,0.85)' };
+
+/** The map's own colours, which follow its biome. */
+export interface MinimapPalette {
+  ground: string;
+  tree: string;
+  road: string;
+  river: string;
+}
 
 export class Minimap {
   private readonly el: HTMLCanvasElement;
@@ -30,7 +36,7 @@ export class Minimap {
   private last = performance.now();
   private readonly half: number;
 
-  constructor(private readonly map: MapSpec, actions: MinimapActions) {
+  constructor(private readonly map: MapSpec, private readonly pal: MinimapPalette, actions: MinimapActions) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.el = document.createElement('canvas');
     this.el.id = 'minimap';
@@ -87,9 +93,9 @@ export class Minimap {
     const c = document.createElement('canvas');
     c.width = c.height = this.el.width;
     const g = c.getContext('2d')!, s = this.scale, m = this.map;
-    g.fillStyle = COL.ground;
+    g.fillStyle = this.pal.ground;
     g.fillRect(0, 0, c.width, c.height);
-    g.fillStyle = COL.tree;
+    g.fillStyle = this.pal.tree;
     for (const t of m.blockers) {
       g.beginPath();
       g.arc(this.px(t.x), this.pz(t.z), (t.r + 0.5) * s, 0, Math.PI * 2);
@@ -103,8 +109,8 @@ export class Minimap {
       for (let i = 0; i < pts.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, this.px(pts[i]!), this.pz(pts[i + 1]!));
       g.stroke();
     };
-    if (m.river) line(m.river.pts, m.river.half * 2 * s, COL.river);
-    for (const l of m.lanes) line(l.pts, 3 * s, COL.road);
+    if (m.river) line(m.river.pts, m.river.half * 2 * s, this.pal.river);
+    for (const l of m.lanes) line(l.pts, 3 * s, this.pal.road);
     g.strokeStyle = COL.camp;
     g.lineWidth = Math.max(1, s * 0.6);
     for (const c2 of m.camps ?? []) {

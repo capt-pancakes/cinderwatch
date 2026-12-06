@@ -6,9 +6,10 @@
 import { abilityDef, abilityText, atLevel, maxAbilityLevel } from '../shared/data/abilities';
 import { BOT_LEVELS, type BotLevel } from '../shared/data/bots';
 import { INVENTORY_SIZE, ITEMS, itemDef, type ItemKey, type ItemTier } from '../shared/data/items';
-import { abilityLevelCap, MAX_LEVEL, RULES } from '../shared/data/rules';
+import { abilityLevelCap, buybackCost, MAX_LEVEL, RULES } from '../shared/data/rules';
 import { UNITS, unitDef } from '../shared/data/units';
 import type { PlayerState, UnitState } from '../shared/protocol';
+import { BIOMES } from './biomes';
 
 export const KEYS = ['Q', 'W', 'E', 'R'] as const;
 
@@ -22,6 +23,8 @@ export interface HudHandlers {
   /** Sell an inventory slot (right-click). */
   sell(slot: number): void;
   buy(item: ItemKey): void;
+  /** Dead: pay to come back now. */
+  buyback(): void;
 }
 
 export const ITEM_KEYS = ['1', '2', '3', '4', '5', '6'] as const;
@@ -56,6 +59,7 @@ export class Hud {
   private readonly hpText: HTMLElement;
   private readonly mpFill: HTMLElement;
   private readonly mpText: HTMLElement;
+  private readonly rebuy: HTMLButtonElement;
   private readonly slots: Slot[] = [];
   private readonly tip = el('div', 'hud-tip');
   private readonly toastEl = el('div', 'hud-toast');
@@ -95,6 +99,11 @@ export class Hud {
     const mp = el('div', 'hud-meter mp', this.portrait);
     this.mpFill = el('div', 'fill', mp);
     this.mpText = el('span', 'txt', mp);
+    this.rebuy = el('button', 'hud-rebuy', this.portrait);
+    this.rebuy.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.on.buyback();
+    });
 
     const row = el('div', 'hud-abilities', bar);
     KEYS.forEach((key, i) => {
@@ -247,6 +256,14 @@ export class Hud {
       this.mpText.textContent = '';
       this.portrait.classList.add('dead');
     }
+    // Buyback, while dead.
+    const dead = !hero && p.respawnAt !== null;
+    this.rebuy.style.display = dead ? '' : 'none';
+    if (dead) {
+      const cost = buybackCost(p.level, tick), wait = Math.ceil((p.buybackAt - tick) / 30);
+      this.rebuy.disabled = wait > 0 || p.gold < cost;
+      this.rebuy.textContent = wait > 0 ? `Buyback ready in ${wait} s` : `Buy back now · ${cost} gold`;
+    }
 
     p.abilities.forEach((a, i) => {
       const s = this.slots[i]!, ad = abilityDef(a.key), max = maxAbilityLevel(ad);
@@ -397,19 +414,21 @@ export interface Pick {
   hero: string;
   /** The bots' difficulty, or null for an empty enemy side. */
   bot: BotLevel | null;
-  /** Heroes per side: 1 (you against one bot) or 3 (you and two bots against three). */
+  /** Heroes per side: 1 (you against one bot) or 3 (you and two bot allies against three). */
   size: 1 | 3;
+  /** The map's look (index into BIOMES), or null for a random one. */
+  biome: number | null;
 }
 
 /** The hero picker: resolves with the chosen hero and opponent. `bot` is the opponent selected at first. */
-export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1): Promise<Pick> {
+export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1, biome: number | null = null): Promise<Pick> {
   const heroes = Object.entries(UNITS).filter(([, d]) => 'hero' in d && d.hero);
   return new Promise((resolve) => {
     document.getElementById('load')?.remove(); // the picker has its own title
     const wrap = el('div', 'picker');
     document.body.appendChild(wrap);
     el('h1', '', wrap).textContent = 'Cinderwatch';
-    el('p', 'dim', wrap).textContent = 'Choose the match and your opponents, then your hero';
+    el('p', 'dim', wrap).textContent = 'Choose the match, your opponents and the map, then your hero';
     const sizes = el('div', 'picker-foes', wrap);
     const sizeOptions: [1 | 3, string][] = [[1, '1 v 1'], [3, '3 v 3, with two bot allies']];
     const sizeButtons = sizeOptions.map(([n, label]) => {
@@ -434,6 +453,19 @@ export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1): Prom
       b.classList.toggle('on', level === bot);
       return b;
     });
+    const looks = el('div', 'picker-foes', wrap);
+    const lookOptions: [number | null, string, string][] = [...BIOMES.map((b, i): [number, string, string] => [i, b.name, b.blurb]), [null, 'Random map', 'Any of the five']];
+    const lookButtons = lookOptions.map(([i, label, tip]) => {
+      const b = el('button', 'picker-foe', looks);
+      b.textContent = label;
+      b.title = tip;
+      b.addEventListener('click', () => {
+        biome = i;
+        lookButtons.forEach((o, k) => o.classList.toggle('on', lookOptions[k]![0] === biome));
+      });
+      b.classList.toggle('on', i === biome);
+      return b;
+    });
     const row = el('div', 'picker-row', wrap);
     for (const [key, d] of heroes) {
       const card = el('button', 'picker-card', row);
@@ -443,7 +475,7 @@ export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1): Prom
       list.textContent = (d as { hero: { abilities: readonly string[] } }).hero.abilities.map((a, i) => `${KEYS[i]} ${abilityDef(a).name}`).join(' · ');
       card.addEventListener('click', () => {
         wrap.remove();
-        resolve({ hero: key, bot, size });
+        resolve({ hero: key, bot, size, biome });
       });
     }
   });

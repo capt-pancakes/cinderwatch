@@ -39,6 +39,12 @@ export const RULES = {
    * of that side alive then gets the Jotun's Frost buff for `duration` seconds.
    */
   bossReward: { gold: 150, duration: 150, damage: 15, armor: 4, regen: 5 },
+  /**
+   * Buyback: a dead hero's player can pay to bring it back at once. The price
+   * grows with the hero's level and the match clock; after buying back, the
+   * player must wait `cooldown` seconds to do it again.
+   */
+  buyback: { base: 100, perLevel: 25, perMinute: 10, cooldown: 240 },
   /** Seconds a dead hero waits before reappearing at its base, plus `respawnPerLevel` for each hero level. */
   respawn: 6,
   respawnPerLevel: 3,
@@ -73,6 +79,12 @@ export const RULES = {
 } as const;
 
 export const MAX_LEVEL = RULES.xpTable.length;
+
+/** The gold it costs a hero of `level` to buy back at `tick`. */
+export function buybackCost(level: number, tick: number): number {
+  const b = RULES.buyback;
+  return Math.round(b.base + b.perLevel * level + (b.perMinute * tick) / (30 * 60));
+}
 
 /** The hero level for an amount of experience. */
 export function levelForXp(xp: number): number {

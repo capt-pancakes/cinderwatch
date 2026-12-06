@@ -78,7 +78,7 @@ export function createSim(config: SimConfig): Sim {
     units: [],
     projectiles: [],
     players: (config.players ?? [{ id: 0, team: 0 }]).map((p) => ({
-      id: p.id, team: p.team, heroKind: p.hero ?? null, hero: null, respawnAt: null, gold: p.hero ? RULES.startGold : 0, lastHits: 0, kills: 0, deaths: 0, heroDamage: 0, buildingDamage: 0, items: emptyInventory(),
+      id: p.id, team: p.team, heroKind: p.hero ?? null, hero: null, respawnAt: null, gold: p.hero ? RULES.startGold : 0, lastHits: 0, kills: 0, deaths: 0, heroDamage: 0, buildingDamage: 0, buybackAt: 0, items: emptyInventory(),
       ...startLevel(p.hero ? (p.level ?? 1) : 1, !!p.hero), abilities: p.hero ? freshAbilities(p.hero) : [],
       bot: p.bot ?? null,
     })),
@@ -185,7 +185,7 @@ function wrap(state: State, world: World): Sim {
       case 'impact': return known(e.src) || at(e.x, e.z) || !!e.ids?.some(known);
       case 'gold': return state.players.find((p) => p.id === e.player)?.team === viewer;
       case 'item': return state.players.find((p) => p.id === e.player)?.team === viewer;
-      case 'rejected': case 'victory': case 'boss': return true;
+      case 'rejected': case 'victory': case 'boss': case 'buyback': return true;
     }
   };
 

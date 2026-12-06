@@ -8,6 +8,7 @@ import { abilityDef } from '../../shared/data/abilities';
 import { canLevel, castProblem, heroPlayer } from '../abilities';
 import { findLive } from '../units';
 import { buy, sell, useItem } from '../items';
+import { buyback } from '../waves';
 import { seen } from '../vision';
 import type { Ctx } from '../world';
 import { clearPath } from './movement';
@@ -24,6 +25,14 @@ export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
     const p = state.players.find((q) => q.id === player);
     if (!p) return reject(`no player ${player}`);
     const why = cmd.t === 'buy' ? buy(ctx, p, cmd.item) : sell(ctx, p, cmd.slot);
+    if (why) reject(why);
+    return;
+  }
+
+  if (cmd.t === 'buyback') {
+    const p = state.players.find((q) => q.id === player);
+    if (!p) return reject(`no player ${player}`);
+    const why = buyback(ctx, p);
     if (why) reject(why);
     return;
   }

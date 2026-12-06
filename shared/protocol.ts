@@ -34,7 +34,9 @@ export type Command =
   | { t: 'buy'; item: string }
   | { t: 'sell'; slot: number }
   /** Use the item in an inventory slot (0-5), if it has a use. */
-  | { t: 'use'; unit: EntityId; slot: number };
+  | { t: 'use'; unit: EntityId; slot: number }
+  /** Dead: pay to come back now (see buybackCost). */
+  | { t: 'buyback' };
 
 /** A command as the backend receives it: who sent it. */
 export interface CommandEnvelope {
@@ -64,6 +66,8 @@ export type SimEvent =
   | { t: 'gold'; player: PlayerId; amount: number; x: number; z: number }
   | { t: 'level'; id: EntityId; level: number }
   | { t: 'item'; player: PlayerId; item: string; action: 'buy' | 'sell' | 'use' }
+  /** A player paid to bring its hero back early. Everyone hears of it. */
+  | { t: 'buyback'; player: PlayerId; cost: number }
   | { t: 'rejected'; player: PlayerId; reason: string }
   /** The boss woke in its pit, or fell (to `team`). Everyone hears of it. */
   | { t: 'boss'; action: 'spawn' | 'slain'; x: number; z: number; team?: Team }
@@ -147,6 +151,8 @@ export interface PlayerState {
   /** Damage this player's units dealt to enemy heroes and to enemy structures (for the match summary). */
   heroDamage: number;
   buildingDamage: number;
+  /** The tick from which the player may buy back again. */
+  buybackAt: number;
   /** Hero experience and level. They survive the hero's death. */
   xp: number;
   level: number;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ITEMS, itemDef } from '../shared/data/items';
-import { RULES } from '../shared/data/rules';
+import { buybackCost, RULES } from '../shared/data/rules';
 import { laneMap } from '../shared/map/lane';
 import type { MapSpec } from '../shared/map/spec';
 import { TICK_RATE, type Command, type SimEvent } from '../shared/protocol';
@@ -121,5 +121,37 @@ describe('items', () => {
     for (const p of sim.state.players) expect(p.items.filter(Boolean).length).toBeGreaterThanOrEqual(2);
     expect(bought).toContain('salve');
     expect(bought.some((k) => itemDef(k).tier === 'basic')).toBe(true);
+  });
+});
+
+describe('buyback', () => {
+  it('brings a dead hero back at once, for a price that grows, then waits out its cooldown', () => {
+    const sim = solo();
+    const p = p0(sim);
+    expect(send(sim, { t: 'buyback' })).toContainEqual({ t: 'rejected', player: 0, reason: 'your hero is alive' });
+    run(sim, 60);
+    me(sim).dead = true;
+    sim.step();
+    expect(p.hero).toBeNull();
+    p.gold = 0;
+    expect(send(sim, { t: 'buyback' })).toContainEqual({ t: 'rejected', player: 0, reason: 'not enough gold' });
+
+    p.gold = 1000;
+    const cost = buybackCost(p.level, sim.state.tick);
+    expect(cost).toBeGreaterThan(buybackCost(p.level, 0));
+    const ev = send(sim, { t: 'buyback' });
+    expect(ev).toContainEqual({ t: 'buyback', player: 0, cost });
+    expect(p.hero).not.toBeNull();
+    expect(p.respawnAt).toBeNull();
+    expect(p.gold).toBe(1000 - cost);
+    const h = me(sim);
+    expect(Math.hypot(h.x + 30, h.z)).toBeLessThan(0.5);
+
+    // Again, straight away: not until the cooldown is over.
+    h.dead = true;
+    sim.step();
+    expect(send(sim, { t: 'buyback' }).some((e) => e.t === 'rejected' && e.reason.startsWith('buyback is ready in'))).toBe(true);
+    S(sim).players[0]!.buybackAt = sim.state.tick;
+    expect(send(sim, { t: 'buyback' }).some((e) => e.t === 'buyback')).toBe(true);
   });
 });
