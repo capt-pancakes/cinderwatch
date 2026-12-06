@@ -1,16 +1,17 @@
-// Hero abilities: learning them, checking a cast, and what each one does.
-// The numbers are in shared/data/abilities.ts.
+// Hero abilities: learning them, checking a cast, and what each one does when
+// cast (CASTS). What abilities do besides being cast (auras, on-attack effects)
+// is in passives.ts. The numbers are in shared/data/abilities.ts.
 
-import { ABILITIES, abilityDef, atLevel, maxAbilityLevel, targetsUnit, type AbilityDef } from '../shared/data/abilities';
+import { abilityDef, atLevel, maxAbilityLevel, targetsUnit, type ABILITIES, type AbilityDef } from '../shared/data/abilities';
 import { abilityLevelCap } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
 import { TICK_RATE, type AbilityState, type PlayerState } from '../shared/protocol';
 import { rngRange } from '../shared/rng';
-import { addBuff, removeBuff } from './buffs';
+import { addBuff, knock } from './buffs';
 import { manaRegen, maxHp, maxMana } from './stats';
-import { forNear } from './spatial';
-import type { Buff, Order, Unit } from './state';
-import { dealDamage, edgeDist, findLive, spawnUnit } from './units';
+import { enemiesNear, forNear } from './spatial';
+import { findLive, type Order, type Unit } from './state';
+import { dealDamage, edgeDist, spawnUnit } from './units';
 import { seen } from './vision';
 import type { Ctx } from './world';
 
@@ -106,22 +107,6 @@ export function fireCast(ctx: Ctx, u: Unit, o: CastOrder): boolean {
 
 const v = (def: AbilityDef, name: string, lvl: number): number => atLevel(def.values[name]!, lvl);
 
-/** Enemies that spells can hit (not structures), within `r` of a point, in id order. */
-function enemiesNear(ctx: Ctx, team: number, x: number, z: number, r: number): Unit[] {
-  const out: Unit[] = [];
-  forNear(ctx.index, x, z, r + 3, (o) => {
-    if (o.dead || o.team === team || unitDef(o.kind).category === 'structure') return;
-    if (Math.hypot(o.x - x, o.z - z) - unitDef(o.kind).radius <= r) out.push(o);
-  });
-  return out.sort((a, b) => a.id - b.id);
-}
-
-/** Throw `t` `dist` units along (dx, dz) over a short flight. */
-function knock(ctx: Ctx, src: Unit, t: Unit, dx: number, dz: number, dist: number): void {
-  const l = Math.hypot(dx, dz) || 1, T = 0.3;
-  addBuff(ctx, t, { key: 'knock', src, duration: T, vx: (dx / l) * (dist / T), vz: (dz / l) * (dist / T) });
-}
-
 type CastFn = (ctx: Ctx, u: Unit, lvl: number, def: AbilityDef, x: number, z: number, t: Unit | undefined) => void;
 
 const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
@@ -143,7 +128,7 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
   },
 
   bulwark() {
-    // Passive: see auras().
+    // Passive: see PASSIVES in passives.ts.
   },
 
   charge(ctx, u, lvl, def, x, z) {
@@ -208,7 +193,7 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
     const d = toward(u, x, z), w = def.radius ?? 0.7;
     const ex = u.x + d.x * def.range, ez = u.z + d.z * def.range;
     // Everything whose edge the arrow's path passes within `w` of.
-    const hit = enemiesNear(ctx, u.team, (u.x + ex) / 2, (u.z + ez) / 2, def.range / 2 + w).filter((o) => {
+    const hit = enemiesNear(ctx.index, u.team, (u.x + ex) / 2, (u.z + ez) / 2, def.range / 2 + w).filter((o) => {
       const along = (o.x - u.x) * d.x + (o.z - u.z) * d.z;
       if (along < -0.5 || along > def.range + unitDef(o.kind).radius) return false;
       return Math.abs((o.x - u.x) * d.z - (o.z - u.z) * d.x) <= w + unitDef(o.kind).radius;
@@ -226,7 +211,7 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
   },
 
   quickdraw() {
-    // Passive: see auras().
+    // Passive: see PASSIVES in passives.ts.
   },
 
   soulDrain(ctx, u, lvl, def, _x, _z, t) {
@@ -248,7 +233,7 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
   },
 
   graveRot() {
-    // Passive: see attackLanded().
+    // Passive: see PASSIVES in passives.ts.
   },
 
   deathlyShroud(ctx, u, lvl, def) {
@@ -288,35 +273,20 @@ export function landEffects(ctx: Ctx): void {
   for (const e of due) {
     const def = abilityDef(e.ability), src = { id: e.src, owner: e.owner };
     ctx.events.push({ t: 'impact', src: e.src, ability: e.ability, x: e.x, z: e.z });
-    for (const o of enemiesNear(ctx, e.team, e.x, e.z, def.radius ?? 0)) {
+    for (const o of enemiesNear(ctx.index, e.team, e.x, e.z, def.radius ?? 0)) {
       if (e.ability === 'firebomb') {
         dealDamage(ctx, src, o, v(def, 'damage', e.level), 'magic');
         addBuff(ctx, o, { key: 'burn', src, duration: v(def, 'burnTime', e.level), value: v(def, 'burn', e.level) });
       } else if (e.ability === 'cinderfall') {
         dealDamage(ctx, src, o, v(def, 'damage', e.level), 'magic');
-        const caster = findLive(state, e.src) ?? ({ id: e.src, owner: e.owner } as Unit);
         let dx = o.x - e.x, dz = o.z - e.z;
         if (Math.hypot(dx, dz) < 1e-3) {
           dx = Math.sin((o.id * 2.39996) % (Math.PI * 2));
           dz = Math.cos((o.id * 2.39996) % (Math.PI * 2));
         }
-        knock(ctx, caster, o, dx, dz, v(def, 'knock', e.level));
+        knock(ctx, src, o, dx, dz, v(def, 'knock', e.level));
       }
     }
-  }
-}
-
-/** Charge, each tick: hit enemies the charger runs into, once each. */
-export function chargeHits(ctx: Ctx, u: Unit, b: Buff): void {
-  const def = ABILITIES.charge, r = def.radius;
-  for (const o of enemiesNear(ctx, u.team, u.x, u.z, r)) {
-    if (b.hit.includes(o.id)) continue;
-    b.hit.push(o.id);
-    dealDamage(ctx, u, o, v(def, 'damage', b.level), 'magic');
-    // Throw them to whichever side of the charge they are on.
-    const side = Math.sign(b.vx * (o.z - u.z) - b.vz * (o.x - u.x)) || 1;
-    knock(ctx, u, o, -b.vz * side, b.vx * side, v(def, 'knock', b.level));
-    addBuff(ctx, o, { key: 'stun', src: u, duration: v(def, 'stun', b.level) });
   }
 }
 
@@ -326,7 +296,7 @@ function chain(ctx: Ctx, u: Unit, first: Unit, jumps: number, r: number): Unit[]
   for (let j = 0; j < jumps; j++) {
     const last = hit[hit.length - 1]!;
     let best: Unit | undefined, bestD = Infinity;
-    for (const o of enemiesNear(ctx, u.team, last.x, last.z, r)) {
+    for (const o of enemiesNear(ctx.index, u.team, last.x, last.z, r)) {
       if (hit.includes(o) || ctx.invulnerable.has(o.id)) continue;
       const d = Math.hypot(o.x - last.x, o.z - last.z);
       if (d < bestD) {
@@ -338,66 +308,6 @@ function chain(ctx: Ctx, u: Unit, first: Unit, jumps: number, r: number): Unit[]
     hit.push(best);
   }
   return hit;
-}
-
-/** An attack about to go out: if Reap is waiting, it rides on this one (and is used up). Returns its level, or 0. */
-export function takeReap(ctx: Ctx, u: Unit): number {
-  const b = u.buffs.find((x) => x.key === 'reaping');
-  if (!b) return 0;
-  removeBuff(ctx, u, 'reaping');
-  return b.level;
-}
-
-/**
- * An attack has landed on `t` (after its own damage): Grave Rot adds a stack,
- * and takes its rot off whatever the attacker hit before; a reaping attack
- * then tears all the stacks away for a burst.
- */
-export function attackLanded(ctx: Ctx, srcId: number, t: Unit, reap: number): void {
-  const u = findLive(ctx.state, srcId);
-  if (!u || t.dead || unitDef(t.kind).category === 'structure') return;
-  const p = heroPlayer(ctx, u), rot = p?.abilities.find((a) => a.key === 'graveRot');
-  if (rot && rot.level > 0) {
-    if (u.rotOn !== undefined && u.rotOn !== t.id) {
-      const old = findLive(ctx.state, u.rotOn);
-      if (old?.buffs.some((b) => b.key === 'rot' && b.src === u.id)) removeBuff(ctx, old, 'rot');
-    }
-    u.rotOn = t.id;
-    const def = ABILITIES.graveRot, b = t.buffs.find((x) => x.key === 'rot');
-    if (b && b.src === u.id) {
-      b.value = Math.min(v(def, 'stacks', rot.level), b.value + 1);
-      b.level = rot.level;
-      b.until = ctx.state.tick + Math.round(v(def, 'duration', rot.level) * TICK_RATE);
-    } else {
-      if (b) removeBuff(ctx, t, 'rot');
-      addBuff(ctx, t, { key: 'rot', src: u, duration: v(def, 'duration', rot.level), value: 1, level: rot.level });
-    }
-  }
-  if (reap > 0) {
-    const def = ABILITIES.reap, b = t.buffs.find((x) => x.key === 'rot' && x.src === u.id), stacks = b?.value ?? 0;
-    if (b) removeBuff(ctx, t, 'rot');
-    ctx.events.push({ t: 'impact', src: u.id, ability: 'reap', x: t.x, z: t.z, ids: [t.id] });
-    dealDamage(ctx, u, t, v(def, 'base', reap) + stacks * v(def, 'perStack', reap), 'magic');
-  }
-}
-
-/** Passive auras, refreshed every tick while in range. */
-export function auras(ctx: Ctx): void {
-  for (const p of ctx.state.players) {
-    if (p.hero === null) continue;
-    const u = findLive(ctx.state, p.hero);
-    if (!u) continue;
-    p.abilities.forEach((a) => {
-      if (a.key === 'quickdraw' && a.level > 0) addBuff(ctx, u, { key: 'quickdraw', src: u, duration: 0.5, value: v(ABILITIES.quickdraw, 'attackSpeed', a.level) });
-      if (a.key !== 'bulwark' || a.level === 0) return;
-      const def = ABILITIES.bulwark, armor = v(def, 'armor', a.level), r = def.radius;
-      forNear(ctx.index, u.x, u.z, r + 3, (o) => {
-        if (o.dead || o.team !== u.team || unitDef(o.kind).category === 'structure') return;
-        if (Math.hypot(o.x - u.x, o.z - u.z) > r) return;
-        addBuff(ctx, o, { key: 'bulwark', src: u, duration: 0.5, value: armor });
-      });
-    });
-  }
 }
 
 /** Cooldowns run down; heroes regain mana. */

@@ -10,7 +10,7 @@
 // Only plain walking is predicted; for anything else (attacking, casting,
 // stunned, slowed) the hero is drawn where the server last put it.
 
-import { itemDef } from '../shared/data/items';
+import { gearOf } from '../shared/data/items';
 import { buildNavGrid, type NavGrid } from '../shared/map/grid';
 import type { MapSpec } from '../shared/map/spec';
 import { TICK, type Command, type EntityId, type Snapshot, type UnitState } from '../shared/protocol';
@@ -88,7 +88,7 @@ export class Predictor {
     const ghost: Ghost = {
       id: hero.id, kind: hero.kind, x: hero.x, z: hero.z, facing: hero.facing,
       path: null, pathI: 0, pathGx: 0, pathGz: 0, stuckT: 0, buffs: [],
-      gear: { speed: p.items.reduce((s, it) => s + (it ? (itemDef(it.key).gear?.speed ?? 0) : 0), 0) },
+      gear: gearOf(p.items),
     };
     this.ghost = ghost;
     this.goal = this.local ? this.local.goal : (hero.goal ?? null);

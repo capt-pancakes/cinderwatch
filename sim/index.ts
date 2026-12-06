@@ -4,7 +4,8 @@
 // casts) -> buffs (burns, throws, expiry) -> delayed spells land ->
 // projectiles fly -> units push apart -> regeneration -> the dead are removed.
 
-import { bossStomps, firstBossTick, spawnBoss } from './boss';
+import { firstBossTick } from './boss';
+import { bossStomps, spawnBoss } from './systems/boss';
 import type { MapSpec } from '../shared/map/spec';
 import type { CommandEnvelope, EntityId, PlayerId, SimEvent, Snapshot, Team, UnitState } from '../shared/protocol';
 import { TICK } from '../shared/protocol';
@@ -20,9 +21,10 @@ import { applyCommand } from './systems/commands';
 import { separate, updateProjectiles } from './systems/physics';
 import { updateUnits } from './systems/units';
 import { buildIndex } from './spatial';
-import { auras, freshAbilities, landEffects, tickHeroes } from './abilities';
+import { freshAbilities, landEffects, tickHeroes } from './abilities';
+import { auras } from './passives';
 import { botCommands, newBot } from './bots/index';
-import { updateBuffs } from './buffs';
+import { updateBuffs } from './systems/buffs';
 import { maxHp, maxMana } from './stats';
 import { computeInvulnerable, expireSummons, regen, removeDead, spawnUnit, type UnitSpawn } from './units';
 import { respawnHeroes, spawnCamps, spawnHero, spawnWaves } from './waves';

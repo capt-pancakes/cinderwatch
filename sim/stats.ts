@@ -1,12 +1,31 @@
 // A unit's stats as they stand: base stats, plus hero level growth, plus buffs.
 // Everything that needs a number a level or a buff can change asks here.
+// What each buff adds is in its entry in BUFFS (buffs.ts).
 
 import { RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
+import { buffDef, STAT_BUFFS, type BuffStat } from './buffs';
 import type { Unit } from './state';
 
-/** 1 while the hero carries the boss's reward (Jotun's Frost), else 0. */
-const frost = (u: Unit): number => (u.buffs.some((b) => b.key === 'jotunsFrost') ? 1 : 0);
+/** `base` plus what the unit's buffs add to `stat`, added in BUFFS order (so the sum comes out the same every time). */
+function plusBuffs(u: Unit, stat: BuffStat, base: number): number {
+  if (u.buffs.length === 0) return base;
+  for (const [key, f] of STAT_BUFFS[stat]) {
+    const b = u.buffs.find((x) => x.key === key);
+    if (b) base += f(b);
+  }
+  return base;
+}
+
+/** The strongest of the unit's buffs' `stat` (0 if none has it). */
+function strongest(u: Unit, stat: BuffStat): number {
+  let best = 0;
+  for (const [key, f] of STAT_BUFFS[stat]) {
+    const b = u.buffs.find((x) => x.key === key);
+    if (b) best = Math.max(best, f(b));
+  }
+  return best;
+}
 
 const grown = (u: Unit, base: number, per: number): number => base + per * Math.max(0, u.level - 1);
 
@@ -22,7 +41,7 @@ export function maxMana(u: Unit): number {
 
 export function hpRegen(u: Unit): number {
   const def = unitDef(u.kind);
-  return def.hero ? grown(u, def.regen, def.hero.growth.regen) + (u.gear?.regen ?? 0) + frost(u) * RULES.bossReward.regen : def.regen;
+  return plusBuffs(u, 'regen', def.hero ? grown(u, def.regen, def.hero.growth.regen) + (u.gear?.regen ?? 0) : def.regen);
 }
 
 export function manaRegen(u: Unit): number {
@@ -34,8 +53,7 @@ export function manaRegen(u: Unit): number {
 export function attackInterval(u: Unit): number {
   const a = unitDef(u.kind).attack;
   if (!a) return Infinity;
-  let speed = u.gear?.attackSpeed ?? 0;
-  for (const b of u.buffs) if (b.key === 'quickdraw') speed += b.value;
+  const speed = plusBuffs(u, 'attackSpeed', u.gear?.attackSpeed ?? 0);
   return Math.max(a.windup + a.backswing, a.interval / (1 + speed));
 }
 
@@ -45,31 +63,24 @@ export const spellAmp = (u: Unit): number => 1 + (u.gear?.spellAmp ?? 0);
 /** Damage per blow; against `target` if given (creeps do less to structures). */
 export function attackDamage(u: Unit, target?: Unit): number {
   const def = unitDef(u.kind), base = def.attack?.damage ?? 0;
-  if (def.hero) return grown(u, base, def.hero.growth.damage) + (u.gear?.damage ?? 0) + frost(u) * RULES.bossReward.damage;
+  if (def.hero) return plusBuffs(u, 'damage', grown(u, base, def.hero.growth.damage) + (u.gear?.damage ?? 0));
   const siege = target && def.category === 'creep' && unitDef(target.kind).category === 'structure' ? RULES.creepVsStructure : 1;
-  return base * u.power * siege;
+  return plusBuffs(u, 'damage', base * u.power * siege);
 }
 
 export function armor(u: Unit): number {
   const def = unitDef(u.kind);
-  let a = def.hero ? grown(u, def.armor, def.hero.growth.armor) + (u.gear?.armor ?? 0) + frost(u) * RULES.bossReward.armor : def.armor;
-  for (const b of u.buffs) if (b.key === 'bulwark') a += b.value;
-  return a;
+  return plusBuffs(u, 'armor', def.hero ? grown(u, def.armor, def.hero.growth.armor) + (u.gear?.armor ?? 0) : def.armor);
 }
 
 /** Movement speed after slows and hastes. Only the strongest of each counts. */
 export function moveSpeed(u: Unit): number {
-  let slow = 0, haste = 0;
-  for (const b of u.buffs) {
-    if (b.key === 'slow') slow = Math.max(slow, b.value);
-    else if (b.key === 'haste') haste = Math.max(haste, b.value);
-  }
-  return (unitDef(u.kind).speed + (u.gear?.speed ?? 0)) * (1 - slow) * (1 + haste);
+  return (unitDef(u.kind).speed + (u.gear?.speed ?? 0)) * (1 - strongest(u, 'slow')) * (1 + strongest(u, 'haste'));
 }
 
-/** Stunned, or being thrown or charging: it can't act on its own this tick. */
+/** Stunned, or being thrown or charging (any buff that `disables`): it can't act on its own this tick. */
 export function isDisabled(u: Unit): boolean {
-  return u.buffs.some((b) => b.key === 'stun' || b.key === 'knock' || b.key === 'charge' || b.key === 'dash');
+  return u.buffs.some((b) => buffDef(b.key)?.disables);
 }
 
 export const hasBuff = (u: Unit, key: string): boolean => u.buffs.some((b) => b.key === key);
