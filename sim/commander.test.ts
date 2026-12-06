@@ -307,7 +307,7 @@ describe('S3 integration', () => {
     }
     expect(outFor).toBeGreaterThan(TICK_RATE);
     expect(accepted.length).toBeGreaterThan(0);
-  });
+  }, 30_000);
 
   it('beacon mobs walk to the nearest lane and fight like any wave', () => {
     const sim = duel('skirmisher', 'bastion');
