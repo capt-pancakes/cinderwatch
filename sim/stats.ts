@@ -31,7 +31,7 @@ const grown = (u: Unit, base: number, per: number): number => base + per * Math.
 
 export function maxHp(u: Unit): number {
   const def = unitDef(u.kind);
-  return def.hero ? grown(u, def.hp, def.hero.growth.hp) + (u.gear?.hp ?? 0) : def.hp * u.power;
+  return def.hero ? grown(u, def.hp, def.hero.growth.hp) + (u.gear?.hp ?? 0) : (def.hpByTier?.[u.tier - 1] ?? def.hp) * u.power;
 }
 
 export function maxMana(u: Unit): number {
@@ -60,11 +60,12 @@ export function attackInterval(u: Unit): number {
 /** Abilities' damage multiplier. */
 export const spellAmp = (u: Unit): number => 1 + (u.gear?.spellAmp ?? 0);
 
-/** Damage per blow; against `target` if given (creeps do less to structures). */
+/** Damage per blow; against `target` if given (towers hit heroes harder, lane mobs hit structures harder). */
 export function attackDamage(u: Unit, target?: Unit): number {
-  const def = unitDef(u.kind), base = def.attack?.damage ?? 0;
+  const def = unitDef(u.kind), vsHero = def.attack?.vsHero;
+  const base = vsHero !== undefined && target && unitDef(target.kind).category === 'hero' ? vsHero : (def.attack?.damage ?? 0);
   if (def.hero) return plusBuffs(u, 'damage', grown(u, base, def.hero.growth.damage) + (u.gear?.damage ?? 0));
-  const siege = target && def.category === 'creep' && unitDef(target.kind).category === 'structure' ? RULES.creepVsStructure : 1;
+  const siege = target && def.category === 'creep' && u.owner === null && unitDef(target.kind).category === 'structure' ? RULES.mobsVsStructures : 1;
   return plusBuffs(u, 'damage', base * u.power * siege);
 }
 

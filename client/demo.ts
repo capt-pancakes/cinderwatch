@@ -3,8 +3,7 @@
 // three, or against nobody.
 
 import type { BotLevel } from '../shared/data/bots';
-import { laneMap } from '../shared/map/lane';
-import { mobaMap } from '../shared/map/moba';
+import { buildMap, type MapName } from '../shared/map/twolane';
 import { UNITS, unitDef } from '../shared/data/units';
 import type { SimConfig } from '../sim';
 
@@ -20,7 +19,8 @@ export interface Match {
   foe: string;
   /** Heroes per side. */
   size?: 1 | 3;
-  oneLane?: boolean;
+  /** Which map (the two-lane Commander map by default). */
+  map?: MapName;
 }
 
 /** Every hero, so a side's bots can mix them. */
@@ -37,7 +37,7 @@ export function demoScenario(m: Match): SimConfig {
   return {
     seed: m.seed,
     viewer: 0,
-    map: m.oneLane ? laneMap(m.seed) : mobaMap(m.seed),
+    map: buildMap(m.map ?? 'two', m.seed),
     players,
   };
 }

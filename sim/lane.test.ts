@@ -106,19 +106,20 @@ describe('structures', () => {
     expect(sim.snapshot().units.find((u) => u.id === inner.id)!.invulnerable).toBe(false);
   });
 
-  it('towers shoot creeps before heroes', () => {
-    const sim = createSim({
-      seed: 1,
-      map: field([{ kind: 'tower', team: 1, x: 0, z: 0, tier: 1 }]),
-      players: [{ id: 0, team: 0 }],
-      units: [
-        { kind: 'warden', team: 0, x: -3, z: 0, owner: 0 },
-        { kind: 'footman', team: 0, x: -5, z: 1 },
-      ],
-    });
-    const hits = steps(sim, 60).filter((e) => e.t === 'hit' && e.src === 1);
-    expect(hits.length).toBeGreaterThan(0);
-    for (const h of hits) if (h.t === 'hit') expect(h.dst).toBe(3); // the footman, though the hero is closer
+  it('towers shoot the closest enemy, hero or creep (spec M2: a wave in front soaks the shots)', () => {
+    for (const [heroX, footX, want] of [[-3, -5, 2], [-5, -3, 3]] as const) {
+      const sim = createSim({
+        seed: 1,
+        map: field([{ kind: 'tower', team: 1, x: 0, z: 0, tier: 1 }]),
+        players: [{ id: 0, team: 0 }],
+        units: [
+          { kind: 'warden', team: 0, x: heroX, z: 0, owner: 0, orders: [{ t: 'hold' }] },
+          { kind: 'footman', team: 0, x: footX, z: 0.5, orders: [{ t: 'hold' }] },
+        ],
+      });
+      const first = steps(sim, 60).find((e) => e.t === 'hit' && e.src === 1);
+      expect(first && first.t === 'hit' && first.dst).toBe(want);
+    }
   });
 
   it('destroying the core wins the match and stops the clock', () => {
@@ -129,7 +130,7 @@ describe('structures', () => {
       units: [{ kind: 'warden', team: 0, x: -3, z: 0, owner: 0 }],
     });
     sim.step([{ player: 0, cmd: { t: 'attack', unit: 2, target: 1 } }]);
-    const events = steps(sim, 120 * TICK_RATE);
+    const events = steps(sim, 240 * TICK_RATE);
     expect(events).toContainEqual({ t: 'victory', team: 0 });
     expect(sim.state.winner).toBe(0);
     const tick = sim.state.tick;

@@ -94,18 +94,6 @@ describe('lanes and towers', () => {
     tower(1, 1, 2).dead = true; // and its inner one: mid is open
     expect(computeInvulnerable(st).has(core.id)).toBe(false);
   });
-
-  it('send a mega wave down a lane once the enemy has no towers left in it', () => {
-    const sim = createSim({ ...solo(2), players: [] });
-    for (const u of S(sim).units) if (u.team === 1 && u.lane === 0 && u.tier > 0) u.dead = true;
-    steps(sim, RULES.firstWave + 0.1);
-    const mine = sim.state.units.filter((u) => u.team === 0 && unitDef(u.kind).category === 'creep') as Unit[];
-    const inLane = (lane: number) => mine.filter((u) => u.orders.some((o) => o.t === 'lane' && o.lane === lane));
-    const power = (lane: number) => Math.max(...inLane(lane).map((u) => u.power));
-    expect(power(0)).toBeGreaterThan(power(1));
-    expect(power(1)).toBe(power(2));
-    expect(inLane(0).length).toBeGreaterThan(inLane(1).length);
-  });
 });
 
 describe('jungle camps', () => {

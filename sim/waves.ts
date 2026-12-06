@@ -18,13 +18,9 @@ export const nextWaveTick = (tick: number): number => (tick <= FIRST ? FIRST : F
 export function spawnWaves(ctx: Ctx): void {
   const { state } = ctx;
   if (!isWaveTick(state.tick)) return;
-  const grown = 1 + RULES.waveGrowth * Math.floor(state.tick / TICK_RATE / RULES.waveGrowthEvery);
   state.map.lanes.forEach((lane, li) => {
     for (const team of [0, 1] as Team[]) {
-      // Mega waves down a lane where the enemy has no towers left (towers without a lane count for every lane).
-      const mega = !state.units.some((u) => !u.dead && u.kind === 'tower' && u.team !== team && (u.lane === li || u.lane < 0));
-      const kinds: readonly string[] = mega ? ['footman', ...RULES.wave] : RULES.wave;
-      const power = grown * (mega ? RULES.megaPower : 1);
+      const kinds: readonly string[] = RULES.wave;
       const pts = lane.pts, n = pts.length / 2;
       // Team 0 walks the lane forward from its start, team 1 backward from its end.
       const dir = team === 0 ? 1 : -1;
@@ -49,7 +45,6 @@ export function spawnWaves(ctx: Ctx): void {
           z: s.z + (bz / bl) * k * 0.9,
           facing: Math.atan2(-bx, -bz),
           orders: [{ t: 'lane', lane: li, dir, i: Math.max(0, Math.min(n - 1, i0 + dir)), off }],
-          power,
         }, ctx.events);
       });
     }

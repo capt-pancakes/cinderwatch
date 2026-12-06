@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { unitDef } from '../shared/data/units';
+import { armorMultiplier, unitDef } from '../shared/data/units';
 import { isBlocked } from '../shared/map/grid';
 import { arenaMap } from '../shared/map/spec';
 import { TICK } from '../shared/protocol';
@@ -27,7 +27,8 @@ describe('melee', () => {
     const first = of(r.events, 'hit')[0]!;
     const windupTicks = Math.round(unitDef('footman').attack!.windup / TICK);
     expect(first.tick).toBe(windupTicks - 1); // the swing starts on tick 0
-    expect(first.amount).toBeCloseTo(14 * (1 - 0.12 / 1.12));
+    const f = unitDef('footman');
+    expect(first.amount).toBeCloseTo(f.attack!.damage * armorMultiplier(f.armor));
   });
 
   it('paths around the wall to reach a target on the other side, then kills it', () => {
@@ -98,7 +99,8 @@ describe('orders', () => {
     // 20 units at 3.2/s takes about 188 ticks. Once there and idle, it is
     // allowed to fight back, so only look at the walk itself.
     const r = runSim(
-      cfg({ kind: 'warden', team: 0, x: -10, z: -15, owner: 0 }, { kind: 'archer', team: 1, x: 0, z: -13 }),
+      // A player's archer (lane mobs leave heroes alone unless provoked).
+      cfg({ kind: 'warden', team: 0, x: -10, z: -15, owner: 0 }, { kind: 'archer', team: 1, x: 0, z: -13, owner: 1 }),
       [{ tick: 0, cmd: { t: 'move', unit: 1, x: 10, z: -15 } }],
       180,
     );
@@ -108,7 +110,7 @@ describe('orders', () => {
 
   it('hold position stands still and only hits what comes within reach', () => {
     const r = runSim(
-      cfg({ kind: 'warden', team: 0, x: -2, z: -15, owner: 0 }, { kind: 'footman', team: 1, x: 2, z: -15 }),
+      cfg({ kind: 'warden', team: 0, x: -2, z: -15, owner: 0 }, { kind: 'footman', team: 1, x: 2, z: -15, owner: 1 }),
       [{ tick: 0, cmd: { t: 'hold', unit: 1 } }],
       300,
     );

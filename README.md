@@ -59,12 +59,12 @@ npm run e2e:net    # two browsers against a game server: seats, authority, death
 ### Playing over the network
 
 ```bash
-npm run server -- --port 8787 --map moba --size 3 --humans 1,1 --bot normal
+npm run server -- --port 8787 --map two --size 3 --humans 1,1 --bot normal
 ```
 
 This starts a 3v3 with one seat for a person on each side; bots play the rest. Open `dist/index.html#server=ws://localhost:8787` in two browsers, one per seat. A reload takes the same seat back. Each client predicts its own hero's walking, so clicks answer at once; the server decides everything.
 
-URL flags: `#seed=N` fixes the match seed, `#map=lane` plays the one-lane map, `#hero=warden|stormcaller` skips the hero picker, `#level=N` starts the hero at level N, `#bot=easy|normal|hard|none` picks the bots' difficulty, `#foe=warden|stormcaller` the enemy's hero and `#size=3` plays 3v3, `#worker=1` runs the backend in a Web Worker, `#server=ws://host:port` joins a game server, `#biome=N` picks the look, `#cam=x,z,zoom` pins the camera and `#ff=seconds` fast-forwards (the last two are for screenshots).
+URL flags: `#seed=N` fixes the match seed, the two-lane Commander map is the default (`#map=three` plays the old three-lane map, `#map=lane` the one-lane map), `#hero=warden|stormcaller` skips the hero picker, `#level=N` starts the hero at level N, `#bot=easy|normal|hard|none` picks the bots' difficulty, `#foe=warden|stormcaller` the enemy's hero and `#size=3` plays 3v3, `#worker=1` runs the backend in a Web Worker, `#server=ws://host:port` joins a game server, `#biome=N` picks the look, `#cam=x,z,zoom` pins the camera and `#ff=seconds` fast-forwards (the last two are for screenshots).
 
 ## License
 

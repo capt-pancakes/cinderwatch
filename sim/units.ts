@@ -85,19 +85,24 @@ export function edgeDist(a: Unit, b: Unit): number {
 
 /**
  * Structures that can't be harmed yet: a tower while its team's tower of the
- * tier below in its lane stands; a core while every lane still has one of its
- * team's towers standing. (Towers without a lane go by tier alone.)
+ * tier below in its lane stands (they fall outer first); a core while every
+ * lane still has one of its team's towers standing. (Towers without a lane go
+ * by tier alone.)
  */
 export function computeInvulnerable(state: State): Set<EntityId> {
-  const standing = new Set<string>();
-  for (const u of state.units) if (!u.dead && u.tier > 0) standing.add(`${u.team}:${u.lane}:${u.tier}`);
+  const standing = new Set<string>(), lanesWithTowers = new Set<string>();
+  for (const u of state.units) {
+    if (u.dead || u.tier <= 0) continue;
+    standing.add(`${u.team}:${u.lane}:${u.tier}`);
+    if (u.kind === 'tower') lanesWithTowers.add(`${u.team}:${u.lane}`);
+  }
   const lanes = state.map.lanes.length;
   const out = new Set<EntityId>();
   for (const u of state.units) {
     if (u.dead || u.tier <= 1) continue;
     if (u.kind === 'core' && lanes > 1) {
       let open = false;
-      for (let l = 0; l < lanes && !open; l++) open = ![1, 2].some((t) => standing.has(`${u.team}:${l}:${t}`));
+      for (let l = 0; l < lanes && !open; l++) open = !lanesWithTowers.has(`${u.team}:${l}`);
       if (!open) out.add(u.id);
     } else if (standing.has(`${u.team}:${u.lane}:${u.tier - 1}`)) {
       out.add(u.id);
@@ -129,7 +134,10 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
   dst.hp -= amount;
   ctx.events.push({ t: 'hit', src: src.id, dst: dst.id, amount, kind, ...(over ? { over } : {}), ...(absorbed ? { absorbed } : {}) });
   if (dst.camp >= 0) provoke(ctx, dst.camp, src.id);
-  if (dst.hp > 0) return;
+  if (dst.hp > 0) {
+    retaliate(ctx, dst, src.id);
+    return;
+  }
 
   dst.hp = 0;
   dst.dead = true;
@@ -213,11 +221,15 @@ export function addXp(ctx: Ctx, p: PlayerState, amount: number): void {
 
 /**
  * The enemy a unit should go for within `range` (edge to edge), or undefined.
- * Heroes take the closest. Creeps and towers prefer anything over a hero.
- * Ties go to the lower id. Invulnerable structures are never chosen.
+ * Ties go to the lower id; invulnerable structures are never chosen.
+ * - Heroes and towers take the closest: a wave in front of a tower soaks its shots (spec M2).
+ * - Lane mobs go for enemy mobs first, then structures, and never pick a
+ *   hero on their own: they only answer one that hits them or theirs (see retaliate, drawAggro).
+ * - Summons and neutrals take anything over a hero.
  */
 export function acquireTarget(ctx: Ctx, u: Unit, range: number, neutrals: boolean): Unit | undefined {
-  const picky = unitDef(u.kind).category !== 'hero';
+  const cat = unitDef(u.kind).category, mob = cat === 'creep' && u.owner === null;
+  const picky = cat === 'creep' || cat === 'neutral';
   const r = unitDef(u.kind).radius;
   let best: Unit | undefined, bestScore = Infinity;
   // The index is from the start of the tick; pad the search for units that have moved since.
@@ -227,7 +239,9 @@ export function acquireTarget(ctx: Ctx, u: Unit, range: number, neutrals: boolea
     if (u.team !== NEUTRAL && !seen(ctx, u.team, o)) return;
     const d = edgeDist(u, o);
     if (d > range) return;
-    const score = d + (picky && unitDef(o.kind).category === 'hero' ? RULES.heroAvoidance : 0);
+    const oc = unitDef(o.kind).category;
+    if (mob && oc === 'hero') return;
+    const score = d + (mob ? (oc === 'structure' ? 1000 : 0) : picky && oc === 'hero' ? RULES.heroAvoidance : 0);
     if (score < bestScore || (score === bestScore && best !== undefined && o.id < best.id)) {
       bestScore = score;
       best = o;
@@ -255,6 +269,20 @@ export function drawAggro(ctx: Ctx, attacker: Unit, victim: Unit): void {
     }
     o.orders.unshift({ t: 'attack', target: attacker.id, auto: true, until });
   });
+}
+
+/** A lane mob hit by an enemy hero turns on it for a while: mobs never start on heroes, but they answer. */
+function retaliate(ctx: Ctx, mob: Unit, srcId: EntityId): void {
+  if (mob.owner !== null || unitDef(mob.kind).category !== 'creep') return;
+  const hero = findLive(ctx.state, srcId);
+  if (!hero || hero.team === mob.team || unitDef(hero.kind).category !== 'hero') return;
+  const until = ctx.state.tick + Math.round(RULES.aggroTime * TICK_RATE);
+  const cur = mob.orders[0];
+  if (cur?.t === 'attack' && cur.target === hero.id) {
+    cur.until = Math.max(cur.until ?? 0, until);
+    return;
+  }
+  mob.orders.unshift({ t: 'attack', target: hero.id, auto: true, until });
 }
 
 /** Health regeneration, and fast healing near your own core. */

@@ -8,9 +8,8 @@ import type { MapSpec } from '../shared/map/spec';
 import { TICK_RATE, type SimEvent } from '../shared/protocol';
 import { createSim, type Sim, type SimConfig } from './index';
 import type { State, Unit } from './state';
-import { attackDamage, maxHp } from './stats';
+import { maxHp } from './stats';
 import { spawnUnit } from './units';
-import { nextWaveTick } from './waves';
 
 const S = (sim: Sim) => sim.state as State;
 const hero = (sim: Sim, player = 0): Unit | undefined => {
@@ -113,30 +112,6 @@ describe('bots', () => {
     const sim = createSim(match(9, ['stormcaller', 'easy'], ['stormcaller', 'hard']));
     run(sim, 30 * 60);
     expect(sim.state.winner).toBe(1);
-  });
-});
-
-describe('waves over a match', () => {
-  it('creeps deal reduced damage to structures', () => {
-    const sim = createSim(match(9, null, null));
-    run(sim, RULES.firstWave + 0.1);
-    const f = S(sim).units.find((u) => u.kind === 'footman')!, tower = S(sim).units.find((u) => u.kind === 'tower' && u.team !== f.team)!;
-    expect(attackDamage(f, tower)).toBeCloseTo(attackDamage(f) * RULES.creepVsStructure);
-    expect(attackDamage(hero(createSim(match(9, ['warden', undefined], null)))!, tower)).toBe(unitDef('warden').attack!.damage);
-  });
-
-  it('grow stronger with time, and turn into mega waves against a side with no towers left', () => {
-    const sim = createSim(match(10, null, null));
-    const later = nextWaveTick(RULES.waveGrowthEvery * TICK_RATE);
-    S(sim).tick = later;
-    S(sim).units = S(sim).units.filter((u) => !(u.kind === 'tower' && u.team === 1));
-    sim.step();
-    const fresh = (team: number) => S(sim).units.filter((u) => u.team === team && unitDef(u.kind).category === 'creep');
-    expect(fresh(0).length).toBe(RULES.wave.length + 1);
-    expect(fresh(1).length).toBe(RULES.wave.length);
-    expect(fresh(1)[0]!.power).toBeCloseTo(1 + RULES.waveGrowth);
-    expect(fresh(0)[0]!.power).toBeCloseTo((1 + RULES.waveGrowth) * RULES.megaPower);
-    expect(fresh(0)[0]!.hp).toBeCloseTo(unitDef('footman').hp * fresh(0)[0]!.power);
   });
 });
 

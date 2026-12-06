@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { unitDef } from '../shared/data/units';
 import { arenaMap } from '../shared/map/spec';
 import { createSim, restoreSim, type SimConfig } from './index';
 import { runScript, runSim, type ScriptedCommand } from './harness';
@@ -36,7 +37,7 @@ describe('sim basics', () => {
     const snap = sim.step().snap;
     snap.units[0]!.hp = 1;
     snap.players[0]!.gold = 9999;
-    expect(sim.state.units[0]!.hp).toBe(220);
+    expect(sim.state.units[0]!.hp).toBe(unitDef('footman').hp);
     expect(sim.state.players[0]!.gold).toBe(0);
   });
 
@@ -72,6 +73,6 @@ describe('golden replay', () => {
   it('the battle plays out exactly as recorded', () => {
     const r = runSim(battle, battleScript, 900);
     expect(r.events.some((e) => e.t === 'hit' && e.src === 1)).toBe(true); // the hero really fights
-    expect(r.hash).toBe('e78e9564');
+    expect(r.hash).toBe('f1a5fbf4');
   });
 });

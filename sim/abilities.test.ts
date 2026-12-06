@@ -29,8 +29,8 @@ function run(sim: Sim, ticks: number, cmds: Command[] = []): SimEvent[] {
 }
 const of = <T extends SimEvent['t']>(es: SimEvent[], t: T) => es.filter((e): e is Extract<SimEvent, { t: T }> => e.t === t);
 const ticks = (s: number) => Math.round(s * TICK_RATE);
-/** An enemy footman that just stands there (no attack target in reach of anything). */
-const foe = (x: number, z: number): UnitSpawn => ({ kind: 'footman', team: 1, x, z, orders: [{ t: 'hold' }] });
+// A sturdy dummy enemy: lane footmen are fragile now (spec mobs), so tests use the Stormcaller's guard.
+const foe = (x: number, z: number): UnitSpawn => ({ kind: 'guard', team: 1, x, z, orders: [{ t: 'hold' }] });
 
 describe('levels and experience', () => {
   it('maps experience to levels and caps ability levels by hero level', () => {
@@ -46,12 +46,12 @@ describe('levels and experience', () => {
     const hp1 = maxHp(unit(sim, 1)!);
     S(sim).units[1]!.hp = 1;
     run(sim, 60, [{ t: 'attack', unit: 1, target: 2 }]);
-    expect(player(sim).xp).toBe(unitDef('footman').xp);
+    expect(player(sim).xp).toBe(unitDef('guard').xp);
 
     // Enough for level 3 in one go: two more points, and the health that comes with the levels.
     const f = arena('warden', foe(-24, 0));
     S(f).units[1]!.hp = 1;
-    player(f).xp = RULES.xpTable[2]! - unitDef('footman').xp;
+    player(f).xp = RULES.xpTable[2]! - unitDef('guard').xp;
     const ev = run(f, 60, [{ t: 'attack', unit: 1, target: 2 }]);
     expect(of(ev, 'level')).toEqual([{ t: 'level', id: 1, level: 3 }]);
     expect(player(f).points).toBe(3);
@@ -126,13 +126,13 @@ describe('casting', () => {
 
 describe('Warden', () => {
   it('Shield Bash: damage and a stun that stops the victim acting', () => {
-    const sim = arena('warden', { kind: 'footman', team: 1, x: -24.2, z: 0 });
+    const sim = arena('warden', { kind: 'guard', team: 1, x: -24.2, z: 0 });
     learn(sim, 2);
     const ev = run(sim, ticks(0.5), [{ t: 'cast', unit: 1, slot: 0, target: 2 }]);
     const hit = of(ev, 'hit').find((h) => h.src === 1)!;
     expect(hit).toMatchObject({ dst: 2, amount: ABILITIES.shieldBash.values.damage[1], kind: 'magic' });
     expect(unit(sim, 2)!.buffs.map((b) => b.key)).toContain('stun');
-    // While stunned the footman, right next to the hero, never swings.
+    // While stunned the guard, right next to the hero, never swings.
     const during = run(sim, ticks(ABILITIES.shieldBash.values.stun[1]! - 0.5) - 2);
     expect(of(during, 'attack').filter((a) => a.src === 2)).toHaveLength(0);
     expect(unit(sim, 2)!.anim).toBe('stun');
@@ -193,7 +193,7 @@ describe('Stormcaller', () => {
     for (const id of [2, 3, 4, 5]) {
       const u = unit(sim, id)!;
       expect(u.hp).toBeLessThan(maxHp(u));
-      expect(moveSpeed(u)).toBeCloseTo(unitDef('footman').speed * (1 - ABILITIES.chainLightning.values.slow[0]!));
+      expect(moveSpeed(u)).toBeCloseTo(unitDef('guard').speed * (1 - ABILITIES.chainLightning.values.slow[0]!));
     }
     expect(unit(sim, 6)!.hp).toBe(maxHp(unit(sim, 6)!));
   });

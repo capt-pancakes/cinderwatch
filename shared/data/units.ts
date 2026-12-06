@@ -16,6 +16,11 @@ export interface AttackDef {
   interval: number;
   /** Ranged attacks fire a homing projectile at this speed; melee lands instantly. */
   projectileSpeed?: number;
+  /**
+   * Against heroes, this damage instead. Towers hit heroes far harder than
+   * creeps (spec 11.1): diving one without a wave to soak its shots is deadly.
+   */
+  vsHero?: number;
 }
 
 /** Neutrals are the jungle's monsters: they keep to their camp until something hits them. */
@@ -48,6 +53,8 @@ export interface UnitDef {
   acquireRange: number;
   /** Absent for units that can't attack (the core). */
   attack?: AttackDef;
+  /** Structures: health by tier (tier 1 first), instead of `hp`. */
+  hpByTier?: readonly number[];
   /** Gold for the player whose unit lands the killing blow. */
   bounty: number;
   /** Experience shared by enemy heroes nearby when it dies. */
@@ -100,10 +107,15 @@ export const UNITS = {
       blurb: 'A necromancer. Rots one foe with every attack, reaps the rot in one blow, and lets no ally die.',
     },
   },
+  /**
+   * The lane mob (spec 11.1's "T1 mob", converted: health and damage x0.65,
+   * distances x0.62; its reach stays short of a melee hero's, as in the spec). Two tower shots kill one; five of them take about 42%
+   * of a fresh outer tower's health before the tower kills them all.
+   */
   footman: {
     name: 'Footman', category: 'creep',
-    hp: 220, regen: 0, armor: 2, speed: 2.4, turnRate: 8, radius: 0.32, acquireRange: 5, bounty: 40, xp: 45,
-    attack: { damage: 14, kind: 'physical', range: 0.5, windup: 0.4, backswing: 0.4, interval: 1.0 },
+    hp: 78, regen: 0, armor: 0, speed: 2.2, turnRate: 8, radius: 0.32, acquireRange: 5, bounty: 22, xp: 30,
+    attack: { damage: 11.7, kind: 'physical', range: 0.5, windup: 0.4, backswing: 0.4, interval: 1.0 },
   },
   /** Summoned by Call the Guard. Worth little: killing summons shouldn't pay like a wave. */
   guard: {
@@ -138,14 +150,21 @@ export const UNITS = {
     hp: 4200, regen: 0, armor: 6, speed: 2.6, turnRate: 5, radius: 1.0, acquireRange: 0, bounty: 300, xp: 500,
     attack: { damage: 72, kind: 'physical', range: 0.8, windup: 0.6, backswing: 0.6, interval: 1.7 },
   },
+  /**
+   * Spec 11.1, converted: 190 a shot against heroes (280 x 0.65 = 182, a touch
+   * more so that a lone melee fighter falls in 4 as the spec means, even with
+   * the few seconds of regeneration it gets meanwhile), 58.5 against
+   * everything else (a mob in 2).
+   * Its shot is nearly instant (the spec's is hitscan).
+   */
   tower: {
     name: 'Tower', category: 'structure',
-    hp: 1300, regen: 0, armor: 5, speed: 0, turnRate: 1000, radius: 1.1, acquireRange: 7, bounty: 150, xp: 150,
-    attack: { damage: 70, kind: 'physical', range: 7, windup: 0.2, backswing: 0.2, interval: 1.0, projectileSpeed: 16 },
+    hp: 1170, hpByTier: [1170, 1560, 2080], regen: 0, armor: 6.7, speed: 0, turnRate: 1000, radius: 1.1, acquireRange: 5.6, bounty: 150, xp: 150,
+    attack: { damage: 58.5, vsHero: 190, kind: 'physical', range: 5.6, windup: 0.2, backswing: 0.2, interval: 1.6, projectileSpeed: 40 },
   },
   core: {
     name: 'Core', category: 'structure',
-    hp: 2200, regen: 0, armor: 8, speed: 0, turnRate: 0, radius: 2.0, acquireRange: 0, bounty: 0, xp: 0,
+    hp: 3900, regen: 0, armor: 10, speed: 0, turnRate: 0, radius: 2.0, acquireRange: 0, bounty: 0, xp: 0,
   },
 } satisfies Record<string, UnitDef>;
 

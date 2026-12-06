@@ -1,21 +1,19 @@
 // Match rules: timings and numbers that aren't any one unit's stats.
 
 export const RULES = {
-  /** Seconds before the first creep wave, then between waves. */
+  /** Seconds before the first creep wave, then between waves (spec 11.1's 25 s cadence, until Commanders buy the waves). */
   firstWave: 3,
-  waveInterval: 30,
-  /** Each wave, in spawn order. */
-  wave: ['footman', 'footman', 'footman', 'archer'],
-  /** Creeps' health and damage grow by this fraction every `waveGrowthEvery` seconds... */
-  waveGrowth: 0.15,
-  waveGrowthEvery: 240,
+  waveInterval: 25,
+  /** Each wave, in spawn order: five mobs (spec 11.4). */
+  wave: ['footman', 'footman', 'footman', 'footman', 'footman'],
   /**
-   * ...and once a team has lost all its towers, the waves sent against it are
-   * mega waves: stronger by this factor, with an extra footman. It ends stalemates.
+   * Lane mobs hit structures this many times harder. Spec 11.1's simulation
+   * (a five-mob wave leaves a fresh outer tower at about 58%; waves every 25 s
+   * take it in about three) starts the mobs already at the tower. Ours walk in
+   * under fire, which costs about one mob's life, so this calibrates back to
+   * the spec's outcome.
    */
-  megaPower: 1.5,
-  /** Creeps hit structures for this fraction of their damage: taking a tower takes a hero. */
-  creepVsStructure: 0.5,
+  mobsVsStructures: 2.9,
   /** Jungle camps: who lives in each size of camp. */
   camps: { small: ['wolf', 'wolf'], medium: ['spider', 'spider', 'spider'], large: ['golem', 'spider', 'spider'], boss: ['jotun'] },
   /** Camps first fill at this time (seconds), then empty ones refill every `campRespawn`... */

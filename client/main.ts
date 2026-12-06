@@ -20,6 +20,7 @@ import { damp, lerp } from '../shared/math';
 import { TICK_RATE } from '../shared/protocol';
 import type { Command, PlayerState, Snapshot, UnitState } from '../shared/protocol';
 import { createBridge, NetBridge, type Bridge } from './bridge';
+import { MAP_NAMES } from '../shared/map/twolane';
 import { demoScenario } from './demo';
 import { BIOMES } from './biomes';
 import { Minimap } from './minimap';
@@ -32,7 +33,7 @@ const seed = Number(hash.get('seed')) || 1 + Math.floor(Math.random() * 9000);
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 const status = document.getElementById('status') as HTMLElement;
 
-// `#map=lane` plays the one-lane map; `#hero=warden|stormcaller` skips the picker; `#level=N` starts the hero at level N (practice).
+// `#map=three` plays the old three-lane map, `#map=lane` the one-lane map (the two-lane Commander map otherwise); `#hero=warden|stormcaller` skips the picker; `#level=N` starts the hero at level N (practice).
 // `#bot=easy|normal|hard|none` picks the opponent, `#foe=<hero>` the hero it plays (the other one by default),
 // `#size=3` plays 3v3 with two bot allies.
 const isHero = (k: string | null): k is string => !!k && k in UNITS && !!unitDef(k).hero;
@@ -67,7 +68,7 @@ async function playHere(): Promise<Bridge> {
   const foeKind = isHero(hash.get('foe')) ? hash.get('foe')! : (heroes.find((k) => k !== heroKind) ?? heroKind);
   // `#worker=1`: run the backend in its own thread, talking only by message.
   return createBridge(
-    demoScenario({ seed, hero: heroKind, level: Number(hash.get('level')) || 1, bot: pick.bot, foe: foeKind, size: pick.size, oneLane: hash.get('map') === 'lane' }),
+    demoScenario({ seed, hero: heroKind, level: Number(hash.get('level')) || 1, bot: pick.bot, foe: foeKind, size: pick.size, map: MAP_NAMES.find((n) => n === hash.get('map')) ?? 'two' }),
     hash.get('worker') === '1',
   );
 }

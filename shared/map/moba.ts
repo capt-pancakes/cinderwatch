@@ -32,8 +32,22 @@ const CAMP_GAP = 13;
 const PIT = 15;
 const PIT_CLEAR = 6;
 
-const mirror = ([x, z]: P2): P2 => [-x, -z];
-const flat = (poly: readonly P2[]): number[] => poly.flatMap(([x, z]) => [x, z]);
+export const mirror = ([x, z]: P2): P2 => [-x, -z];
+export const flat = (poly: readonly P2[]): number[] => poly.flatMap(([x, z]) => [x, z]);
+
+/** The measurements the river and forest builders need: shared with the two-lane map. */
+export interface Geo {
+  /** Half the map's width. */
+  W: number;
+  /** Cores at (-BASE, +BASE) and (+BASE, -BASE). */
+  BASE: number;
+  laneClear: number;
+  riverHalf: number;
+  pitClear: number;
+  /** Bases are kept this clear of trees. */
+  baseClear: number;
+}
+const GEO: Geo = { W, BASE, laneClear: LANE_CLEAR, riverHalf: RIVER_HALF, pitClear: PIT_CLEAR, baseClear: 12 };
 
 export function mobaMap(seed: number): MapSpec {
   const rng = rngCreate(seed * 6271 + 29);
@@ -41,7 +55,7 @@ export function mobaMap(seed: number): MapSpec {
   const mid = midLane(rng);
   const bot = top.map(mirror).reverse();
   const lanes = [top, mid, bot];
-  const river = makeRiver(rng);
+  const river = makeRiver(rng, W);
 
   // Towers beside each lane, on team 0's right as it walks toward the enemy.
   const structures: StructureSpec[] = [{ kind: 'core', team: 0, x: -BASE, z: BASE, tier: 3 }];
@@ -66,7 +80,7 @@ export function mobaMap(seed: number): MapSpec {
     h: SIZE,
     cell: 0.5,
     obstacles: [],
-    blockers: makeTrees(rng, seed, lanes, river, camps0, pit),
+    blockers: makeTrees(rng, seed, GEO, lanes, river, camps0, pit),
     lanes: lanes.map((l) => ({ pts: flat(l) })),
     structures,
     spawns: [
@@ -79,7 +93,7 @@ export function mobaMap(seed: number): MapSpec {
 }
 
 /** Smooth a control polygon into an evenly spaced lane. */
-const smoothLane = (ctrl: P2[]): P2[] => resample(relax(catmull(ctrl, 0.5), 6), LANE_STEP);
+export const smoothLane = (ctrl: P2[]): P2[] => resample(relax(catmull(ctrl, 0.5), 6), LANE_STEP);
 
 /** Mid: core to core along the diagonal, wandering a little; its far half mirrors its near half. */
 function midLane(rng: RngState): P2[] {
@@ -113,7 +127,7 @@ function sideLane(rng: RngState): P2[] {
 }
 
 /** The river: corner to corner along the x = z diagonal, through the centre, symmetric. */
-function makeRiver(rng: RngState): P2[] {
+export function makeRiver(rng: RngState, W: number): P2[] {
   const half: P2[] = [];
   const n = 5;
   for (let i = 0; i <= n; i++) {
@@ -124,7 +138,7 @@ function makeRiver(rng: RngState): P2[] {
   return resample(relax(catmull([...half, ...half.slice(0, -1).reverse().map(mirror)], 0.5), 4), 1);
 }
 
-const nearAny = (polys: readonly (readonly P2[])[], x: number, z: number): number => Math.min(...polys.map((p) => polyNearest(p, x, z).d));
+export const nearAny = (polys: readonly (readonly P2[])[], x: number, z: number): number => Math.min(...polys.map((p) => polyNearest(p, x, z).d));
 
 /**
  * Team 0's camps, in its half of the jungle: two in the wedge between the top
@@ -164,7 +178,8 @@ function makeCamps(rng: RngState, lanes: P2[][], river: P2[], pit: P2): CampSpec
 }
 
 /** Forest between the lanes, with clearings for the camps and a trail from each camp to its nearest lane. */
-function makeTrees(rng: RngState, seed: number, lanes: P2[][], river: P2[], camps: CampSpec[], pit: P2): Circle[] {
+export function makeTrees(rng: RngState, seed: number, g: Geo, lanes: P2[][], river: P2[], camps: readonly { x: number; z: number }[], pit: P2): Circle[] {
+  const { W, BASE } = g;
   // A trail from each camp to the nearest point of the nearest lane.
   const trails: [P2, P2][] = camps.map((c) => {
     let best: P2 = [c.x, c.z], bd = Infinity;
@@ -180,17 +195,18 @@ function makeTrees(rng: RngState, seed: number, lanes: P2[][], river: P2[], camp
   const half: Circle[] = [];
   const fits = (x: number, z: number, r: number): boolean => {
     if (Math.abs(x) > W - 1 || Math.abs(z) > W - 1) return false;
-    if (nearAny(lanes, x, z) < LANE_CLEAR + r) return false;
-    if (polyNearest(river, x, z).d < RIVER_HALF + 1.5 + r) return false;
-    if (Math.hypot(x + BASE, z - BASE) < 12 || Math.hypot(x - BASE, z + BASE) < 12) return false;
+    if (nearAny(lanes, x, z) < g.laneClear + r) return false;
+    if (polyNearest(river, x, z).d < g.riverHalf + 1.5 + r) return false;
+    if (Math.hypot(x + BASE, z - BASE) < g.baseClear || Math.hypot(x - BASE, z + BASE) < g.baseClear) return false;
     for (const c of camps) if (Math.hypot(c.x - x, c.z - z) < 4.5 + r) return false;
     // The pit's clearing, and (to keep the forest symmetric) its empty twin.
-    if (Math.hypot(pit[0] - x, pit[1] - z) < PIT_CLEAR + r || Math.hypot(pit[0] + x, pit[1] + z) < PIT_CLEAR + r) return false;
+    if (Math.hypot(pit[0] - x, pit[1] - z) < g.pitClear + r || Math.hypot(pit[0] + x, pit[1] + z) < g.pitClear + r) return false;
     for (const [a, b] of trails) if (segDist(x, z, a[0], a[1], b[0], b[1]) < 1.6 + r) return false;
     for (const c of half) if ((c.x - x) ** 2 + (c.z - z) ** 2 < (c.r + r + 1.0) ** 2) return false;
     return true;
   };
-  for (let tries = 0; tries < 14000; tries++) {
+  // The same density of attempts per area as the 96-wide map.
+  for (let tries = 0, n = Math.round(14000 * (W / 48) ** 2); tries < n; tries++) {
     const x = rngRange(rng, -W, W), z = rngRange(rng, -W, W);
     if (z - x < 0) continue;
     if (fbm(x * 0.07, z * 0.07, seed, 3) < 0.5) continue;

@@ -141,6 +141,40 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
 - **How far behind the pages run:** here, software rendering draws about 2 frames a second, and the pages read 20–90 ticks behind the server. The test reports this rather than judging it. The socket tests show the server sends to every client within the same tick.
 - **Not done: touch input** (spec 12.1). The protocol has the `inputSource` tag, and a test shows the server treats intents the same whatever the source. The client has no touch controls yet, so the "same sequence by touch and by mouse" browser test waits for them.
 
+### S2: done
+- **The map:** `shared/map/twolane.ts` builds the Commander map, the new default everywhere (`#map=three` and `--map three` keep the old three-lane map).
+  - Two lanes about 65 units long, about 22 apart at the middle.
+  - Three towers a side per lane, which fall outer to inner. A Core can be hurt once one lane's towers are all down.
+  - Two camps a side between the lanes, and the Jotun's pit in the centre, where the river crosses.
+- **Tower placement.** Spec 12.2's distances, read as written ("from the attacker's base"), put each side's outer tower past the middle of the lane, crossing the other side's. We keep the spec's intent instead:
+  - from each core, towers at 8, 15.5 and 23 units along the lane;
+  - the last stretch to the Core is the shortest;
+  - a tower-free stretch of about 18 units in the middle.
+- **Towers:**
+  - 190 damage per shot against heroes, 58.5 against everything else (`AttackDef.vsHero`);
+  - a shot every 1.6 s, range 5.6, armor 6.7;
+  - health 1170 / 1560 / 2080 by tier (`hpByTier`);
+  - they shoot the **closest** enemy.
+  - The 190 is the spec's 280 × 0.65, rounded up so that a lone melee fighter dies in 4 shots, as the spec intends, even counting its health regen. The spec's own arithmetic gives 4.003.
+- **Mobs:** the footman is now the spec's mob: 78 HP, 11.7 damage, speed 2.2. Five come every 25 s.
+  - They go for mobs first, then buildings, and never pick a hero on their own. They answer a hero who hits them or attacks one of their heroes.
+  - Creep growth over time and mega waves are gone.
+- **Calibration.** The spec's 11.1 simulation starts the mobs already at the tower. Ours walk in under fire, which costs about one mob's life. So mobs deal ×2.9 to buildings (`RULES.mobsVsStructures`), calibrated to the spec's outcome:
+  - one wave leaves a fresh outer tower at 50–66%;
+  - waves every 25 s take it down in about 3 waves (40–80 s).
+- **Tests** (`sim/twolane.test.ts`, plus `sim/lane.test.ts`): all pass.
+  - the hits needed to kill: melee hero 4, ranged 3, mob 2;
+  - in the sim, a lone Warden dies to the 4th shot;
+  - towers target the closest unit, in both orderings;
+  - tower order and the Core rule;
+  - an unopposed wave reaches the outer tower on schedule;
+  - one wave leaves the tower at about 58%;
+  - an under-strength wave barely scratches it, and sustained waves kill it;
+  - a lone dive dies with the tower above 70%, while a fighter behind its wave takes the tower and lives;
+  - waves alone, 10 minutes on 3 seeds: no runaway;
+  - a scripted full push through T1, T2, T3 and the Core wins, and both connected clients get the victory event.
+- **Balance signal for S3 and S7:** 3v3 normal-bot matches on this map run 25–30 minutes, against the spec's target of 10–15. The Commanders' wave buying in S3 (a wave every 7.5–19 s instead of 25) is the expected fix. Measure again then.
+
 ## 7. Risks to watch
 
 - **Auto-spawn cadence.** At 8 g/s plus up to 12 g/s from towers, auto-spawn buys a 150-gold wave every 7.5–19 s. The spec's own tower simulation assumed a wave every 25 s. Check wave count, tower time-to-kill and performance in S3. Fixes would be wave cost or the auto rule, not tower stats.

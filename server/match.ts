@@ -3,14 +3,13 @@
 
 import type { BotLevel } from '../shared/data/bots';
 import { UNITS, unitDef } from '../shared/data/units';
-import { laneMap } from '../shared/map/lane';
-import { mobaMap } from '../shared/map/moba';
+import { buildMap, type MapName } from '../shared/map/twolane';
 import type { Team } from '../shared/protocol';
 import type { SimConfig } from '../sim';
 
 export interface MatchOptions {
   seed: number;
-  map: 'moba' | 'lane';
+  map: MapName;
   /** Heroes per side. */
   size: number;
   /** Seats for people on each side; the rest are bots. */
@@ -29,5 +28,5 @@ export function matchConfig(o: MatchOptions): SimConfig {
       players.push({ id: players.length, team, hero, ...(i < o.humans[team] ? {} : { bot: o.bot }) });
     }
   }
-  return { seed: o.seed, map: o.map === 'lane' ? laneMap(o.seed) : mobaMap(o.seed), players };
+  return { seed: o.seed, map: buildMap(o.map, o.seed), players };
 }
