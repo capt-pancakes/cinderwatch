@@ -240,3 +240,34 @@ describe('Stormcaller', () => {
     expect(unit(sim, 3)!.z).toBeLessThan(-2);
   });
 });
+
+describe('casting mid-fight', () => {
+  it('goes back to the attack it interrupted', () => {
+    const sim = arena('warden', foe(-23.5, 0));
+    learn(sim, 1, 1);
+    run(sim, ticks(0.5), [{ t: 'attack', unit: 1, target: 2 }]);
+    // Rally (no target) in the middle of the fight: the attack carries on after it.
+    run(sim, 1, [{ t: 'cast', unit: 1, slot: 1 }]);
+    expect(unit(sim, 1)!.orders.map((o) => o.t)).toEqual(['cast', 'attack']);
+    const later = run(sim, ticks(3));
+    expect(of(later, 'cast')).toHaveLength(1);
+    expect(unit(sim, 1)!.orders[0]).toMatchObject({ t: 'attack', target: 2 });
+    expect(of(later, 'hit').some((h) => h.src === 1 && h.dst === 2)).toBe(true);
+  });
+
+  it('carries on attack-moving after a cast, but a plain move is replaced', () => {
+    const sim = arena('warden');
+    learn(sim, 1, 1);
+    run(sim, 2, [{ t: 'attackMove', unit: 1, x: 10, z: 0 }]);
+    run(sim, 1, [{ t: 'cast', unit: 1, slot: 1 }]);
+    expect(unit(sim, 1)!.orders.map((o) => o.t)).toEqual(['cast', 'attackMove']);
+    run(sim, ticks(1));
+    expect(unit(sim, 1)!.orders[0]?.t).toBe('attackMove');
+
+    const walk = arena('warden');
+    learn(walk, 1, 1);
+    run(walk, 2, [{ t: 'move', unit: 1, x: -10, z: 0 }]);
+    run(walk, 1, [{ t: 'cast', unit: 1, slot: 1 }]);
+    expect(unit(walk, 1)!.orders.map((o) => o.t)).toEqual(['cast']);
+  });
+});

@@ -82,7 +82,10 @@ export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
     if (order) u.orders.push(order);
     return;
   }
-  u.orders = order ? [order] : [];
+  // A spell cast mid-fight doesn't end the fight: afterwards the unit goes
+  // back to the attack, attack-move or hold it was carrying out.
+  const resume = order?.t === 'cast' ? u.orders.filter((o) => o.t === 'attack' || o.t === 'attackMove' || o.t === 'hold') : [];
+  u.orders = order ? [order, ...resume] : [];
   clearPath(u);
   // A fresh order for the same target keeps the swing going; anything else is
   // handled by the unit update, which cancels a swing it is not continuing.
