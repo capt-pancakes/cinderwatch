@@ -104,6 +104,13 @@ export const RULES = {
     /** Bastion's Fortified Waves: armor on every unit it spawns (about a tenth less damage taken). */
     fortifiedArmor: 1.7,
   },
+  /**
+   * Multiplayer sessions (docs/spawn/ADAPTATION.md 4.5). A disconnected
+   * player's hero goes home and holds, taking `idleReduction` less damage; the
+   * seat stays theirs for `reconnectWindow` seconds, then a bot plays it until
+   * someone joins.
+   */
+  session: { idleReduction: 0.75, reconnectWindow: 90 },
   /** Gold each player starts with, and earns every second just for playing. */
   startGold: 500,
   goldPerSecond: 2,

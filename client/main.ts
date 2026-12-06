@@ -20,6 +20,7 @@ import { damp, lerp } from '../shared/math';
 import { TICK_RATE } from '../shared/protocol';
 import type { Command, PlayerState, Snapshot, UnitState } from '../shared/protocol';
 import { createBridge, NetBridge, type Bridge } from './bridge';
+import { openLobby } from './lobby';
 import { MAP_NAMES } from '../shared/map/twolane';
 import { demoScenario } from './demo';
 import { BIOMES } from './biomes';
@@ -54,13 +55,19 @@ const world = new World(bridge.map, biome, bridge.team);
 world.setFog(bridge.snapshot.fog);
 
 async function joinServer(url: string): Promise<Bridge> {
-  const key = `bannerfall-seat:${url}`;
-  status.textContent = `Joining ${url}...`;
-  const token = sessionStorage.getItem(key) ?? undefined;
-  const net = await NetBridge.connect(url, token).catch(() => NetBridge.connect(url));
-  sessionStorage.setItem(key, net.token);
-  status.textContent = '';
-  return net;
+  // `#direct=1`: a one-match server (`npm run server -- --direct`): take a seat straight away.
+  if (hash.get('direct') === '1') {
+    const key = `bannerfall-seat:${url}`;
+    status.textContent = `Joining ${url}...`;
+    const token = sessionStorage.getItem(key) ?? undefined;
+    const net = await NetBridge.connect(url, token).catch(() => NetBridge.connect(url));
+    sessionStorage.setItem(key, net.token);
+    status.textContent = '';
+    return net;
+  }
+  // Rooms and lobbies: make or enter a room (`#room=CODE` goes straight to it), then play.
+  const { ws, welcome } = await openLobby(url, hash.get('room'));
+  return NetBridge.fromLobby(url, ws, welcome);
 }
 
 async function playHere(): Promise<Bridge> {
@@ -186,6 +193,8 @@ if (pin) {
   world.zoomBy((pin[2] ?? DEFAULT_ZOOM) / world.zoom, true);
 }
 let attackMode = false;
+/** Online: whether we've said the connection is gone for good. */
+let shownClosed = false;
 /** The ability slot being aimed, or -1. */
 let aiming = -1;
 /** Pressed L: the next Q/W/E/R learns instead of casts. */
@@ -545,6 +554,15 @@ function frame(now: number): void {
     : rival
     ? ` · kills ${me?.kills ?? 0} / deaths ${me?.deaths ?? 0} vs ${unitDef(rival.heroKind!).name}${rival.bot ? ` (${BOT_LEVELS[rival.bot].name} bot)` : ''}, level ${rival.level}${rival.hero === null && rival.respawnAt !== null ? `, back in ${Math.ceil((rival.respawnAt - cur.tick) / TICK_RATE)} s` : ''}`
     : '';
+  // Online: who came and went, and the connection itself.
+  if (bridge instanceof NetBridge) {
+    for (const n of bridge.notices.splice(0)) hud.announce(n, '#c9b98a');
+    if (bridge.reconnecting) hud.announce(`${bridge.reconnecting}: reconnecting...`, '#e0a040');
+    else if (bridge.closed && !shownClosed) {
+      shownClosed = true;
+      hud.announce(`Disconnected: ${bridge.closed}`, '#e06040');
+    }
+  }
   status.textContent =
     `${clock} · gold ${me?.gold ?? 0} · last hits ${me?.lastHits ?? 0}${score} · next wave in ${Math.ceil((nextWave - cur.tick) / TICK_RATE)} s${heroLine}${points}` +
     `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · 1-6 items · B shop · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom · Middle-drag: pan`;

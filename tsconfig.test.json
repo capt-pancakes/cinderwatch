@@ -3,6 +3,6 @@
   "compilerOptions": {
     "allowImportingTsExtensions": true, "lib": ["ES2022"], "types": ["node"] },
   "include": ["**/*.test.ts", "vite.config.ts", "tools/**/*.ts"],
-  // net-e2e.ts drives real browsers with the machine's own playwright (untyped here, like smoke.mjs); tsx runs it.
-  "exclude": ["node_modules", "dist", "tools/net-e2e.ts"]
+  // net-e2e.ts and lobby-e2e.ts drive real browsers with the machine's own playwright (untyped here, like smoke.mjs); tsx runs it.
+  "exclude": ["node_modules", "dist", "tools/net-e2e.ts", "tools/lobby-e2e.ts"]
 }

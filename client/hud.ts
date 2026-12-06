@@ -525,6 +525,16 @@ export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1, biome
     document.body.appendChild(wrap);
     el('h1', '', wrap).textContent = 'Bannerfall';
     el('p', 'dim', wrap).textContent = 'Choose the match, your opponents and the map, then your hero or Commander';
+    // Online play: rooms and lobbies on a game server (`npm run server`), by default on this host's port 8787.
+    const online = el('button', 'picker-foe lobby-online', wrap);
+    online.textContent = 'Play online with friends';
+    online.title = 'Make a room and share its code, or enter a friend\'s (needs a game server: npm run server)';
+    online.addEventListener('click', () => {
+      const h = new URLSearchParams(location.hash.slice(1));
+      h.set('server', `ws://${location.hostname || 'localhost'}:8787`);
+      location.hash = h.toString();
+      location.reload();
+    });
     const sizes = el('div', 'picker-foes', wrap);
     const sizeOptions: [1 | 3, string][] = [[1, '1 v 1'], [3, '3 v 3, with two bot allies']];
     const sizeButtons = sizeOptions.map(([n, label]) => {

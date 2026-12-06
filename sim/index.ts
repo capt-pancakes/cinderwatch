@@ -31,6 +31,7 @@ import { respawnHeroes, spawnCamps, spawnHero, spawnWaves } from './waves';
 import { buildWorld, type Ctx, type World } from './world';
 import { commanderIncome, startCommand } from './commander';
 import { tickOrders } from './orders';
+import { awayHeroes, setAway, setBot } from './systems/session';
 
 export type { State } from './state';
 export type { UnitSpawn } from './units';
@@ -81,6 +82,9 @@ export interface Sim {
   /** A new view for a side (undefined: sees everything). */
   view(viewer: Team | undefined): SimView;
   snapshot(): Snapshot;
+  /** Sessions (between ticks, from the server): a player's connection dropped or came back; a bot takes a player over or hands it back. */
+  setAway(player: PlayerId, away: boolean): void;
+  setBot(player: PlayerId, level: BotLevel | null): void;
   serialize(): string;
   hash(): string;
 }
@@ -241,6 +245,7 @@ function wrap(state: State, world: World): Sim {
       spawnBoss(ctx);
       respawnHeroes(ctx);
       auras(ctx);
+      awayHeroes(ctx);
       updateUnits(ctx);
       bossStomps(ctx);
       updateBuffs(ctx);
@@ -267,6 +272,8 @@ function wrap(state: State, world: World): Sim {
     advance,
     view: makeView,
     snapshot: main.snapshot,
+    setAway: (player, away) => setAway(state, player, away),
+    setBot: (player, level) => setBot(state, player, level),
     serialize: () => JSON.stringify(state),
     hash: () => hashState(state),
   };

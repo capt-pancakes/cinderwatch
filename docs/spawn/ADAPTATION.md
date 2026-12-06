@@ -107,7 +107,7 @@ Each milestone ends with its acceptance tests passing and the output reported, a
 | S3 | M3 | War chest and income. Auto and manual waves. Base lock. Bastion/Skirmisher waves. Beacon. Bot Commander. Spawn UI. | Income per tick. Tower income drops the next tick. Spawn exactly at the threshold and at threshold−1. Base lock at the boundary. A 5-minute income total matches the hand count. Leave, try, return: no spawn slips through. |
 | S4 | M4 | Buff camps. Patrols. Killer-only credit by last hit. Commander income bump. | Respawn ±1 tick. Patrol path checkpoints. Buff stat and expiry, refreshed not stacked. One income bump per kill. |
 | S5 | M5 | Vanguard. Ranger as Longshot. Bastion and Skirmisher kits. Roles. XP retune. | Every spec value (converted). Cast rejections. XP sources and thresholds. Slow/heal/DOT server-side. A 3v3 with six clients and every spell cast. |
-| S6 | M6 | Lobby, room codes, role claims, bot fill, idle on disconnect, reconnect, joiners. | Slot logic. Disconnect keeps state. Reconnect window. A 6-client match: one drops, a 7th joins, the match finishes. |
+| S6 | M6 | Lobby, room codes, role claims, bot fill, idle on disconnect, reconnect, joiners. Done. | Slot logic. Disconnect keeps state. Reconnect window. A 6-client match: one drops, a 7th joins, the match finishes. |
 | S7 | M7 | Full-match runs. | 5 consecutive full matches with no exceptions. Length 10–15 min. Sampled snapshots match the server. A manual playtest. |
 
 ## 6. Status
@@ -353,6 +353,41 @@ Commanders no longer just buy the same waves. Each kind has its own kit of **ord
   - Boneherds raised 23–113 times and built 3–13 ogres.
   - Puppeteers Dominated 11–24 times.
   - The Bastion + Warden + Ranger side still usually loses to Skirmisher + Vanguard + Stormcaller's side (now 5 of 6), which is still to tune in S7.
+
+### S6: done
+**Playing online:**
+- `npm run server` now hosts rooms with codes, each with its own lobby. The old one-match server is `--direct`, and the page joins it with `#direct=1`.
+- On the page: **Play online with friends** on the start screen, or `#server=ws://host:8787`. There you create a room or enter one by its four-letter code. The address carries `#room=CODE`, so the link can be shared.
+
+**The lobby** (`server/lobby.ts`, `client/lobby.ts`):
+- **Slots:** six of them, a Commander and two Fighters a side. People fill the Fighter slots first, and a seventh person is turned away.
+- **Claiming and picking:** click a free slot to move to it, and pick a hero your slot's role allows. A hero can't be picked twice on one side.
+- **The host** sets the bots' difficulty and starts. If the host leaves, hosting passes on.
+- **Starting:** bots fill the empty slots, with heroes of the right role and no repeats on a side.
+- **A reload in the lobby** takes the same slot back by its token. The slot is held for 30 s.
+- **Names** are cleaned on the server: printable characters only, at most 16.
+
+**During the match** (`server/room.ts`, `sim/systems/session.ts`, `RULES.session`):
+- **A dropped connection:**
+  - The player is marked *away*. Their hero walks home and holds there with the `idle` buff, taking 75% less damage.
+  - Their state (level, gold, items) is kept, and everyone hears "X lost connection".
+- **Coming back within 90 s:** the seat's token takes it back, and the player is in control again, unprotected.
+  - Reloading the page works because the token is kept in the browser.
+  - The page also reconnects on its own if the socket drops.
+- **Past 90 s:** a bot plays the seat, at the room's difficulty, and the old token no longer takes it back.
+- **Joiners:** anyone who enters the room's code mid-match takes a seat a bot is playing, and the bot is taken off.
+- **Fix found here:** the server's message check had never let Commander orders through. It was fixed in the Commander rework.
+
+**Tests:**
+- `server/lobby.test.ts` (14):
+  - Codes, slot filling, claim, pick and host rules, the lobby reload, and name cleaning.
+  - Starting, with its bot fill and line-up.
+  - The match running on the lobby tick.
+  - Disconnect: home, 75% less damage, state kept.
+  - Reconnect within the window, and a bot taking over past it.
+  - **A six-person match:** one drops, a bot takes the seat, a seventh enters and takes it, and the match finishes, with every connected client hearing of the victory.
+  - Over a real socket: create, enter, start, reload, the same seat.
+- **Browser** (`npm run e2e:lobby`, 11 checks, all pass): two real pages make and enter a room, take slots and heroes, start, and play. One reloads mid-match and is back in its own seat, in control.
 
 ### Spawn skins and flair (looks only)
 Each side's foot soldiers are dressed by its Commander (`shared/data/flair.ts`). Nothing changes their stats.

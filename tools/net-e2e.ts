@@ -39,7 +39,7 @@ async function open(viewport: { width: number; height: number }): Promise<Page> 
   page.on('pageerror', (e) => errors.push(e.message));
   // tsx names the functions this script hands to page.evaluate with a __name() helper; give the page one.
   await page.addInitScript('window.__name = (f) => f;');
-  await page.goto(`${PAGE}#server=ws://localhost:${server.port}`);
+  await page.goto(`${PAGE}#server=ws://localhost:${server.port}&direct=1`);
   await page.waitForFunction(() => !!(window as unknown as { __cw?: unknown }).__cw, null, { timeout: 20000 });
   return page;
 }

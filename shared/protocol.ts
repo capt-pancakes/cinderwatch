@@ -181,6 +181,8 @@ export interface PlayerState {
   items: (ItemState | null)[];
   /** A bot's difficulty, or null for a person. */
   bot: BotLevel | null;
+  /** A person who has lost their connection: their hero goes home and holds there, hard to kill, until they come back (RULES.session). */
+  away?: boolean;
   /**
    * Commanders: for each order, the tick it is ready again; for each lane,
    * the tick it can take another of this Commander's spawns; the Boneherd's

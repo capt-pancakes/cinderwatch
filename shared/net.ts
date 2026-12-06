@@ -3,6 +3,7 @@
 // for their own units, never positions or health. The server decides which
 // player a connection is, so a client can't speak for anyone else.
 
+import { isBotLevel, type BotLevel } from './data/bots';
 import type { MapSpec } from './map/spec';
 import type { Command, FogState, PlayerId, SimEvent, Snapshot, Team } from './protocol';
 
@@ -10,8 +11,19 @@ import type { Command, FogState, PlayerId, SimEvent, Snapshot, Team } from './pr
 export type InputSource = 'mouse' | 'touch' | 'keyboard' | 'script';
 
 export type ClientMsg =
-  /** Take a seat. With the token from an earlier welcome, take that seat back. */
+  /** Take a seat (a server hosting one match). With the token from an earlier welcome, take that seat back. */
   | { t: 'join'; token?: string }
+  /** Lobby servers: open a new room, and sit in it. */
+  | { t: 'create'; name?: string }
+  /** Lobby servers: go into a room by its code: a free slot before the match, or (with a token) your own slot back, or a free seat in a match under way. */
+  | { t: 'enter'; code: string; token?: string; name?: string }
+  /** In a room's lobby: move to another slot (0-2 the first side, 3-5 the second; 0 and 3 are the Commanders). */
+  | { t: 'claim'; slot: number }
+  /** In a room's lobby: the hero for your slot. */
+  | { t: 'pick'; hero: string }
+  /** The host: bots' difficulty, and starting the match (bots fill empty slots). */
+  | { t: 'settings'; bot: BotLevel }
+  | { t: 'start' }
   /** A command for this player's units. `seq` counts up; ticks echo the last one applied. */
   | { t: 'cmd'; seq: number; cmd: Command; src?: InputSource }
   /** Round-trip timing. */
@@ -26,8 +38,23 @@ export type PackedFog = Omit<FogState, 'data'> & { runs: number[] };
 /** A snapshot as sent: the same, with its fog packed. */
 export type WireSnapshot = Omit<Snapshot, 'fog'> & { fog?: PackedFog };
 
+/** One of a room's six slots, as everyone in the room sees it. */
+export interface SlotInfo {
+  team: Team;
+  role: Role;
+  /** The hero picked for it, or null (one is chosen at the start). */
+  hero: string | null;
+  /** Whoever sits in it, or null: a bot takes it at the start. */
+  name: string | null;
+}
+export type Role = 'commander' | 'fighter';
+
 export type ServerMsg =
-  | { t: 'welcome'; player: PlayerId; team: Team; token: string; map: MapSpec; snap: WireSnapshot; tickRate: number }
+  /** A room's lobby, before the match: sent to everyone in it on every change. `you`: your slot. `token` takes it back after a reload. */
+  | { t: 'lobby'; code: string; you: number; token: string; host: boolean; bot: BotLevel; slots: SlotInfo[] }
+  /** Something for the room to hear: who came, went, or was replaced by a bot. */
+  | { t: 'notice'; text: string }
+  | { t: 'welcome'; player: PlayerId; team: Team; token: string; map: MapSpec; snap: WireSnapshot; tickRate: number; code?: string }
   /** One tick, as this player's side sees it. `ack`: the last command seq applied, up to and including this tick. */
   | { t: 'tick'; snap: WireSnapshot; events: SimEvent[]; ack: number }
   | { t: 'pong'; at: number; tick: number }
@@ -38,6 +65,13 @@ const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 const int = (v: unknown): v is number => Number.isInteger(v);
 const optBool = (v: unknown): boolean => v === undefined || typeof v === 'boolean';
 const optNum = (v: unknown): boolean => v === undefined || num(v);
+const optStr = (v: unknown): boolean => v === undefined || (typeof v === 'string' && v.length <= 64);
+
+/** A player's name as shown: printable, trimmed, at most 16 characters; a default if nothing is left. */
+export function cleanName(raw: string | undefined, fallback: string): string {
+  const s = (raw ?? '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 16);
+  return s || fallback;
+}
 
 /**
  * Whether untrusted data is a well-formed command. Only the shape is checked
@@ -91,6 +125,19 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       return { t: 'cmd', seq: o['seq'], cmd: o['cmd'], ...(o['src'] === undefined ? {} : { src: o['src'] as InputSource }) };
     case 'ping':
       return num(o['at']) ? { t: 'ping', at: o['at'] } : null;
+    case 'create':
+      return optStr(o['name']) ? { t: 'create', ...(typeof o['name'] === 'string' ? { name: o['name'] } : {}) } : null;
+    case 'enter':
+      if (typeof o['code'] !== 'string' || o['code'].length > 8 || !optStr(o['token']) || !optStr(o['name'])) return null;
+      return { t: 'enter', code: o['code'], ...(typeof o['token'] === 'string' ? { token: o['token'] } : {}), ...(typeof o['name'] === 'string' ? { name: o['name'] } : {}) };
+    case 'claim':
+      return int(o['slot']) ? { t: 'claim', slot: o['slot'] } : null;
+    case 'pick':
+      return typeof o['hero'] === 'string' && o['hero'].length < 32 ? { t: 'pick', hero: o['hero'] } : null;
+    case 'settings':
+      return isBotLevel(o['bot']) ? { t: 'settings', bot: o['bot'] } : null;
+    case 'start':
+      return { t: 'start' };
     default:
       return null;
   }

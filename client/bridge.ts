@@ -165,17 +165,33 @@ export class NetBridge implements Bridge {
   /** Ticks that arrived out of sequence (a skipped or repeated tick). Should stay 0. */
   gaps = 0;
 
+  /** While reconnecting: why the connection dropped (shown on screen), else null. */
+  reconnecting: string | null = null;
+  /** Server notices (who came and went) since the frontend last took them. */
+  notices: string[] = [];
+
   private constructor(
-    private readonly ws: WebSocket,
+    private ws: WebSocket,
     readonly map: MapSpec,
     readonly player: PlayerId,
     readonly team: Team,
     public snapshot: Snapshot,
     /** Hand this back on reconnect to take the same seat. */
     readonly token: string,
+    /** Where to reconnect, and how to ask for the seat back. */
+    private readonly url: string,
+    private readonly rejoin: ClientMsg,
   ) {
     this.predictor = new Predictor(map, player);
     this.received = snapshot;
+    this.attach(ws);
+    const ping = () => this.post({ t: 'ping', at: performance.now() });
+    ping();
+    this.pinger = setInterval(ping, 1000);
+  }
+
+  private attach(ws: WebSocket): void {
+    this.ws = ws;
     ws.onmessage = (ev: MessageEvent<string>) => {
       const m = JSON.parse(ev.data) as ServerMsg;
       if (m.t === 'tick') {
@@ -185,18 +201,45 @@ export class NetBridge implements Bridge {
         this.received = snap;
       }
       else if (m.t === 'pong') this.rtts.splice(0, this.rtts.length >= 7 ? 1 : 0, (performance.now() - m.at) / 1000);
+      else if (m.t === 'notice') this.notices.push(m.text);
       else if (m.t === 'refused') this.closed = m.reason;
     };
     ws.onclose = () => {
-      this.closed ??= 'disconnected';
-      if (this.pinger) clearInterval(this.pinger);
+      // Refused (full, signed in elsewhere): stay closed. Dropped: keep trying to get the seat back.
+      if (this.closed) {
+        if (this.pinger) clearInterval(this.pinger);
+        return;
+      }
+      this.reconnecting ??= 'Connection lost';
+      setTimeout(() => this.retry(), 1500);
     };
-    const ping = () => this.post({ t: 'ping', at: performance.now() });
-    ping();
-    this.pinger = setInterval(ping, 1000);
   }
 
-  /** Connect and take a seat (the same one again, given its token). */
+  /** Try to take the seat back on a new socket; on failure, try again shortly (until the server refuses). */
+  private retry(): void {
+    const ws = new WebSocket(this.url);
+    ws.onopen = () => ws.send(JSON.stringify(this.rejoin));
+    ws.onerror = () => undefined;
+    ws.onclose = () => {
+      if (!this.closed && this.ws !== ws) setTimeout(() => this.retry(), 2000);
+    };
+    ws.onmessage = (ev: MessageEvent<string>) => {
+      const m = JSON.parse(ev.data) as ServerMsg;
+      if (m.t === 'welcome' && m.player === this.player) {
+        this.reconnecting = null;
+        this.received = fromWire(m.snap);
+        this.inbox.push({ snap: this.received, events: [], ack: this.seq });
+        this.attach(ws);
+      } else if (m.t === 'welcome' || m.t === 'refused') {
+        // The seat is gone (given to a bot past the reconnect window, or the room closed).
+        this.closed = m.t === 'refused' ? m.reason : 'your seat was given to a bot';
+        this.reconnecting = null;
+        ws.close();
+      }
+    };
+  }
+
+  /** Connect to a one-match server and take a seat (the same one again, given its token). */
   static connect(url: string, token?: string): Promise<NetBridge> {
     const ws = new WebSocket(url);
     return new Promise((resolve, reject) => {
@@ -205,9 +248,14 @@ export class NetBridge implements Bridge {
       ws.onmessage = (ev: MessageEvent<string>) => {
         const m = JSON.parse(ev.data) as ServerMsg;
         if (m.t === 'refused') reject(new Error(`the server refused us: ${m.reason}`));
-        if (m.t === 'welcome') resolve(new NetBridge(ws, m.map, m.player, m.team, fromWire(m.snap), m.token));
+        if (m.t === 'welcome') resolve(new NetBridge(ws, m.map, m.player, m.team, fromWire(m.snap), m.token, url, { t: 'join', token: m.token }));
       };
     });
+  }
+
+  /** The match a lobby sent us into (client/lobby.ts), on the lobby's socket. */
+  static fromLobby(url: string, ws: WebSocket, m: Extract<ServerMsg, { t: 'welcome' }>): NetBridge {
+    return new NetBridge(ws, m.map, m.player, m.team, fromWire(m.snap), m.token, url, { t: 'enter', code: m.code ?? '', token: m.token });
   }
 
   /** The round trip, in seconds: the median of recent pings. */

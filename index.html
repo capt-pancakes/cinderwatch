@@ -126,6 +126,26 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 .picker-card{width:260px;display:flex;flex-direction:column;gap:8px;padding:14px;text-align:left;background:#14110d;border:1px solid #4a3e2a;color:#e6dcc4;font:inherit;cursor:pointer}
 .picker-card:hover{border-color:#e8b04a;background:#1d1810}
 .picker-card b{color:#e8b04a;font-size:16px}
+.lobby-online{margin-top:8px}
+.lobby-body{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:520px}
+.lobby-entry{display:flex;gap:8px;margin-top:8px}
+.lobby-input{padding:5px 8px;background:#0e0c09;border:1px solid #4a3e2a;color:#e6dcc4;font:inherit;width:180px}
+.lobby-input.code{width:110px;text-transform:uppercase;letter-spacing:.2em}
+.lobby-code{display:flex;gap:12px;align-items:center;font-size:16px}
+.lobby-code b{color:#ffd27a;letter-spacing:.25em;font-size:24px}
+.lobby-sides{display:flex;gap:18px;margin-top:6px}
+.lobby-side{display:flex;flex-direction:column;gap:6px;width:260px}
+.lobby-side h3{margin:0;color:#c9963a;font-size:13px;letter-spacing:.1em;text-transform:uppercase}
+.lobby-slot{display:flex;gap:8px;align-items:baseline;padding:7px 10px;background:#14110d;border:1px solid #4a3e2a;color:#e6dcc4;font:inherit;text-align:left;cursor:default}
+.lobby-slot.open{color:#8a7f66;cursor:pointer}
+.lobby-slot.open:hover{border-color:#c9963a}
+.lobby-slot.you{border-color:#e8b04a;background:#2a2114}
+.lobby-slot .role{color:#8a7f66;width:78px}
+.lobby-slot .hero{margin-left:auto;color:#c9b98a}
+.lobby-heroes{flex-wrap:wrap;justify-content:center;max-width:560px}
+.lobby-start{margin-top:12px;padding:8px 22px;color:#ffd27a;border-color:#e8b04a}
+.lobby-err{color:#e0a040;min-height:1.4em}
+.picker-foe:disabled{opacity:.35;cursor:default}
 </style>
 </head>
 <body>
