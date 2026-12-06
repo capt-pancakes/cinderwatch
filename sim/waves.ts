@@ -1,7 +1,7 @@
 // Creep waves, and heroes coming back from the dead.
 
 import { buybackCost, RULES } from '../shared/data/rules';
-import { unitDef, type UnitKind } from '../shared/data/units';
+import { unitDef } from '../shared/data/units';
 import { NEUTRAL, TICK_RATE, type PlayerId, type PlayerState, type Team } from '../shared/protocol';
 import { rngRange } from '../shared/rng';
 import { refreshGear } from './items';
@@ -30,24 +30,23 @@ export function spawnWaves(ctx: Ctx): void {
   if (!isWaveTick(state.tick)) return;
   const cannon = isCannonWave(state.tick);
   state.map.lanes.forEach((_, li) => {
-    for (const team of [0, 1] as Team[]) sendColumn(ctx, team, li, RULES.wave.length, cannon ? { tail: ['cannon'] } : {});
+    for (const team of [0, 1] as Team[]) sendColumn(ctx, team, li, cannon ? [...RULES.wave, 'cannon'] : RULES.wave);
   });
 }
 
-/** Extra for each mob of a column: Reinforced waves, Fortified armor, who called them. */
+/** Extra for each creep of a column: Reinforced waves, Fortified armor, which Commander order called them. */
 export interface ColumnExtra {
   hpMul?: number;
   dmgMul?: number;
   armor?: number;
   by?: PlayerId;
+  from?: string;
   /** Start here (a beacon), not at the base: join the lane at its nearest waypoint. */
   at?: { x: number; z: number };
-  /** Other kinds at the back of the column, after the footmen (a cannon). */
-  tail?: readonly UnitKind[];
 }
 
-/** Send `count` mobs down lane `li` for `team`, forming up in a column. */
-export function sendColumn(ctx: Ctx, team: Team, li: number, count: number, extra: ColumnExtra = {}): Unit[] {
+/** Send creeps of these kinds down lane `li` for `team`, forming up in a column in that order (the first in front). */
+export function sendColumn(ctx: Ctx, team: Team, li: number, kinds: readonly string[], extra: ColumnExtra = {}): Unit[] {
   const { state } = ctx;
   const lane = state.map.lanes[li];
   if (!lane) return [];
@@ -67,7 +66,6 @@ export function sendColumn(ctx: Ctx, team: Team, li: number, count: number, extr
   const back = Math.max(0, Math.min(n - 1, i0 - dir));
   const bx = pts[2 * back]! - s.x, bz = pts[2 * back + 1]! - s.z, bl = Math.hypot(bx, bz) || 1;
   const out: Unit[] = [];
-  const kinds: UnitKind[] = [...new Array<UnitKind>(count).fill('footman'), ...(extra.tail ?? [])];
   for (let k = 0; k < kinds.length; k++) {
     const off = rngRange(state.rng, -0.9, 0.9);
     const u = spawnUnit(state, {
@@ -80,6 +78,7 @@ export function sendColumn(ctx: Ctx, team: Team, li: number, count: number, extr
       ...(extra.hpMul ? { hpMul: extra.hpMul } : {}),
       ...(extra.dmgMul ? { dmgMul: extra.dmgMul } : {}),
       ...(extra.by !== undefined ? { by: extra.by } : {}),
+      ...(extra.from !== undefined ? { from: extra.from } : {}),
     }, ctx.events);
     if (extra.armor) addBuff(ctx, u, { key: 'fortified', src: { id: u.id, owner: null }, duration: 1e6, value: extra.armor });
     out.push(u);

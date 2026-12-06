@@ -87,13 +87,10 @@ export const RULES = {
    * The Commander's economy (spec 11.2 and 11.4; docs/spawn/ADAPTATION.md 4.1).
    * Its player's gold is the war chest: passive income plus `perTower` a
    * second for each of its side's standing towers, plus a share of every kill
-   * its side makes. It buys the waves: `autoCost` a wave the moment it can
-   * afford one (auto), or `manualCost` for a bigger one (manual). It can spawn
-   * only within `baseRadius` of its side's base marker; its spells (S5) are
-   * never limited. The zone is around the spawn, behind the core. (The spec's
-   * 6 units would be 3.7 at our scale, but heroes, respawns and fresh waves
-   * all crowd that spot and push each other about: 5 keeps "standing at home"
-   * safely inside, and reaches no further forward than the core.)
+   * its side makes. The chest buys its orders (shared/data/orders.ts). Units
+   * are spawned only within `baseRadius` of its side's base marker (around the
+   * spawn, behind the core), and each lane takes one of its spawns every
+   * `laneCooldown` seconds; its other orders work anywhere.
    */
   commander: {
     startGold: 150,
@@ -102,19 +99,10 @@ export const RULES = {
     killGold: { mob: 4, fighter: 25, commander: 40, camp: 30, patrol: 45 },
     /** Kills by its side's lane mobs teach the Commander this share of their experience. */
     mobXpShare: 0.5,
-    autoCost: 150,
-    manualCost: 280,
-    waveSize: 5,
-    /** After a Commander wave goes down a lane, that lane takes no other Commander wave for this long (seconds): no banking for one huge swarm. */
     laneCooldown: 9,
     baseRadius: 5,
-    /** Bastion's Reinforced Wave: five mobs, stronger. Its mobs are also Fortified (armor that takes about 10% off). */
-    reinforced: { hp: 1.4, damage: 1.2 },
+    /** Bastion's Fortified Waves: armor on every unit it spawns (about a tenth less damage taken). */
     fortifiedArmor: 1.7,
-    /** The Skirmisher's manual wave: more mobs, not stronger. */
-    skirmishWave: 7,
-    /** Vanguard Beacon (Skirmisher): mobs at the Commander, anywhere, from `level`; cooldown by rank (ranks at levels 3, 5, 7). */
-    beacon: { level: 3, cost: 70, mobs: 2, cooldown: [20, 16, 12], rankLevels: [3, 5, 7], cap: 4 },
   },
   /** Gold each player starts with, and earns every second just for playing. */
   startGold: 500,

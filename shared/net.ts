@@ -64,6 +64,8 @@ export function isCommand(c: unknown): c is Command {
       return int(o['slot']);
     case 'buyback':
       return true;
+    case 'order':
+      return typeof o['key'] === 'string' && o['key'].length < 64 && (o['lane'] === undefined || int(o['lane'])) && (o['target'] === undefined || int(o['target']));
     default:
       return false;
   }

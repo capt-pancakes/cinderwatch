@@ -66,7 +66,7 @@ export function attackDamage(u: Unit, target?: Unit): number {
   const def = unitDef(u.kind), vsHero = def.attack?.vsHero;
   const base = vsHero !== undefined && target && unitDef(target.kind).category === 'hero' ? vsHero : (def.attack?.damage ?? 0);
   if (def.hero) return plusBuffs(u, 'damage', grown(u, base, def.hero.growth.damage) + (u.gear?.damage ?? 0)) * (1 + plusBuffs(u, 'damagePct', 0));
-  const siege = target && def.category === 'creep' && u.owner === null && unitDef(target.kind).category === 'structure' ? RULES.mobsVsStructures : 1;
+  const siege = target && def.category === 'creep' && u.owner === null && unitDef(target.kind).category === 'structure' ? (def.attack?.vsStructure ?? RULES.mobsVsStructures) : 1;
   return plusBuffs(u, 'damage', base * u.power * (u.dmgMul ?? 1) * siege) * (1 + plusBuffs(u, 'damagePct', 0));
 }
 

@@ -2,6 +2,7 @@
 // Kept apart from commander.ts, which sends waves, so that the wave and unit
 // code can use these without an import cycle.
 
+import { ABILITIES, atLevel } from '../shared/data/abilities';
 import { RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
 import type { PlayerState, Team } from '../shared/protocol';
@@ -21,6 +22,24 @@ export function toChest(state: State, team: number, amount: number): void {
   if (team !== 0 && team !== 1) return;
   const c = commanderOf(state, team);
   if (c) c.gold += amount;
+}
+
+/**
+ * The Boneherd's graveyard: every enemy creep or jungle monster (not the
+ * boss, not a ward) its side kills leaves a corpse there, up to the cap.
+ */
+export function harvestCorpse(state: State, killerTeam: number, dead: Unit): void {
+  if ((killerTeam !== 0 && killerTeam !== 1) || killerTeam === dead.team) return;
+  const cat = unitDef(dead.kind).category;
+  if ((cat !== 'creep' && cat !== 'neutral') || dead.kind === 'jotun' || dead.kind === 'hexWard') return;
+  addCorpses(state, killerTeam, atLevel(ABILITIES.graveyard.values.perKill, 1));
+}
+
+/** Corpses into a side's Boneherd's graveyard, if it has one, up to the cap. */
+export function addCorpses(state: State, team: number, n: number): void {
+  const c = team === 0 || team === 1 ? commanderOf(state, team) : undefined;
+  if (!c?.command || unitDef(c.heroKind!).hero?.archetype !== 'boneherd') return;
+  c.command.corpses = Math.min(atLevel(ABILITIES.graveyard.values.cap, 1), c.command.corpses + n);
 }
 
 /** A kill pays the killer's side: a mob, a Fighter, a Commander. */

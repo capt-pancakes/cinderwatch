@@ -21,10 +21,15 @@ export interface AttackDef {
    * creeps (spec 11.1): diving one without a wave to soak its shots is deadly.
    */
   vsHero?: number;
+  /** Lane creeps: against structures, this multiplier instead of RULES.mobsVsStructures. */
+  vsStructure?: number;
 }
 
 /** Neutrals are the jungle's monsters: they keep to their camp until something hits them. */
 export type UnitCategory = 'hero' | 'creep' | 'structure' | 'neutral';
+
+/** The Commanders' kinds, each with its own orders (shared/data/orders.ts). */
+export type Archetype = 'bastion' | 'skirmisher' | 'boneherd' | 'puppeteer';
 
 /** What a hero gains per level after the first, and what it can do. */
 export interface HeroDef {
@@ -38,8 +43,8 @@ export interface HeroDef {
    * player's gold is the side's war chest, which buys the creep waves.
    */
   role?: 'commander';
-  /** Commanders: what their waves are like (see RULES.commander). */
-  archetype?: 'bastion' | 'skirmisher';
+  /** Commanders: which kit of orders it has (shared/data/orders.ts). */
+  archetype?: Archetype;
   /** One line for the hero picker. */
   blurb: string;
 }
@@ -128,7 +133,7 @@ export const UNITS = {
       growth: { hp: 50, regen: 0.15, mana: 25, manaRegen: 0.1, damage: 2, armor: 0.3 },
       abilities: ['chillingGround', 'mendingRain', 'fortifiedWaves'],
       role: 'commander', archetype: 'bastion',
-      blurb: 'Commander, the turtle. Reinforced waves (+40% health, +20% damage) and sturdier mobs.',
+      blurb: 'Commander, the fortifier. Shieldbearers and Reinforced waves; overcharges towers and rallies Fighters.',
     },
   },
   skirmisher: {
@@ -140,7 +145,31 @@ export const UNITS = {
       growth: { hp: 45, regen: 0.12, mana: 25, manaRegen: 0.1, damage: 2, armor: 0.25 },
       abilities: ['staticLash', 'blightedGround', 'lightOnFoot'],
       role: 'commander', archetype: 'skirmisher',
-      blurb: 'Commander, on the move. Bigger waves (7 mobs), and from level 3 a beacon that calls mobs anywhere.',
+      blurb: 'Commander, the raider. Wolf Riders and big warbands; War Drums speed a lane up; a beacon calls mobs anywhere.',
+    },
+  },
+  boneherd: {
+    name: 'Boneherd', category: 'hero',
+    hp: 510, regen: 1.2, armor: 2, speed: 3.0, turnRate: 12, radius: 0.38, acquireRange: 5, bounty: 150, xp: 120,
+    attack: { damage: 30, kind: 'magic', range: 4.5, windup: 0.4, backswing: 0.4, interval: 1.4, projectileSpeed: 13 },
+    hero: {
+      mana: 300, manaRegen: 1.4,
+      growth: { hp: 45, regen: 0.12, mana: 25, manaRegen: 0.1, damage: 2, armor: 0.25 },
+      abilities: ['boneSpear', 'harvest', 'graveyard'],
+      role: 'commander', archetype: 'boneherd',
+      blurb: 'Commander, the necromancer. Every enemy its side kills fills the graveyard: raise skeletons, then a Corpse Ogre.',
+    },
+  },
+  puppeteer: {
+    name: 'Puppeteer', category: 'hero',
+    hp: 500, regen: 1.2, armor: 2, speed: 3.1, turnRate: 13, radius: 0.38, acquireRange: 5, bounty: 150, xp: 120,
+    attack: { damage: 28, kind: 'magic', range: 4.5, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 14 },
+    hero: {
+      mana: 320, manaRegen: 1.5,
+      growth: { hp: 45, regen: 0.12, mana: 28, manaRegen: 0.12, damage: 2, armor: 0.25 },
+      abilities: ['puppetStrings', 'hexWard', 'marionette'],
+      role: 'commander', archetype: 'puppeteer',
+      blurb: "Commander, the controller. Dominates the enemy's own creeps, yanks heroes out of place, and wards the map.",
     },
   },
   gravecaller: {
@@ -173,6 +202,36 @@ export const UNITS = {
     name: 'Cannon', category: 'creep',
     hp: 210, regen: 0, armor: 1, speed: 1.9, turnRate: 6, radius: 0.42, acquireRange: 5, bounty: 40, xp: 50,
     attack: { damage: 26, kind: 'physical', range: 4, windup: 0.5, backswing: 0.5, interval: 2.0, projectileSpeed: 9 },
+  },
+  // Commanders' units (shared/data/orders.ts). Lane creeps like the footman, each with a job.
+  /** Bastion: walks in front and soaks tower shots. Hits softly. */
+  shieldbearer: {
+    name: 'Shieldbearer', category: 'creep',
+    hp: 170, regen: 0, armor: 4, speed: 2.2, turnRate: 8, radius: 0.3, acquireRange: 5, bounty: 26, xp: 32,
+    attack: { damage: 8, kind: 'physical', range: 0.5, windup: 0.4, backswing: 0.4, interval: 1.2 },
+  },
+  /** Skirmisher: fast, hunts the enemy's creeps; poor against towers. */
+  wolfRider: {
+    name: 'Wolf Rider', category: 'creep',
+    hp: 120, regen: 0, armor: 1, speed: 3.6, turnRate: 10, radius: 0.38, acquireRange: 6, bounty: 26, xp: 30,
+    attack: { damage: 18, kind: 'physical', range: 0.6, windup: 0.3, backswing: 0.3, interval: 0.9, vsStructure: 0.6 },
+  },
+  /** Boneherd: cheap, frail fodder raised from corpses. */
+  skeleton: {
+    name: 'Skeleton', category: 'creep',
+    hp: 55, regen: 0, armor: 0, speed: 2.4, turnRate: 8, radius: 0.27, acquireRange: 5, bounty: 8, xp: 12,
+    attack: { damage: 10, kind: 'physical', range: 0.5, windup: 0.35, backswing: 0.35, interval: 1.0 },
+  },
+  /** Boneherd: a slow giant stitched from the graveyard, built to break towers. */
+  corpseOgre: {
+    name: 'Corpse Ogre', category: 'creep',
+    hp: 1300, regen: 0, armor: 3, speed: 2.0, turnRate: 5, radius: 0.7, acquireRange: 5, bounty: 120, xp: 120,
+    attack: { damage: 55, kind: 'physical', range: 0.8, windup: 0.5, backswing: 0.5, interval: 1.7, vsStructure: 1.6 },
+  },
+  /** Puppeteer's Hex Ward: sees around it and slows enemies near it. Never moves or attacks; two blows break it. */
+  hexWard: {
+    name: 'Hex Ward', category: 'creep',
+    hp: 60, regen: 0, armor: 0, speed: 0, turnRate: 0, radius: 0.25, acquireRange: 0, bounty: 20, xp: 10,
   },
   /** Summoned by Call the Guard. Worth little: killing summons shouldn't pay like a wave. */
   guard: {

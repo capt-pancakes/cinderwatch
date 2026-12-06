@@ -421,6 +421,83 @@ export const SPELLS: Record<string, SpellLook> = {
     },
   },
 
+  // ---- Boneherd
+  // Bone Spear: a pale shard streaking from the hand, splintering on the target.
+  boneSpear: {
+    cast(s, e) {
+      s.fx.sound('boneRattle', e.x, e.z, 0.6, 0.4);
+    },
+    impact(s, e) {
+      const fx = s.fx, src = s.seen.get(e.src), t = e.ids?.[0] !== undefined ? s.seen.get(e.ids[0]) : undefined;
+      const to = chest(s, t ?? e, 1.0);
+      if (src) {
+        const from = chest(s, src, 1.4);
+        fx.streak(from, to, { width: 0.12, color: [2.6, 2.7, 2.2], alpha: 0.9 });
+        fx.streak(from, to, { width: 0.05, color: [1.4, 2.8, 1.2], alpha: 0.8 });
+      }
+      for (let i = 0; i < 12; i++) fx.mote(to[0], to[1], to[2], { vel: [fx.rr(-2, 2), fx.rr(0.5, 2.5), fx.rr(-2, 2)], life: fx.rr(0.3, 0.6), size: 0.06, color: [2.4, 2.5, 2.0], grav: 6 });
+      fx.flare(to[0], to[1], to[2], { size: 1.2, color: [1.6, 2.6, 1.4], alpha: 0.9, life: 0.12 });
+      fx.light(to[0], to[1] + 0.3, to[2], { color: 0xc8ffb0, intensity: 80, dur: 0.2, range: 6 });
+      fx.sound('crumble', e.x, e.z, 0.5, 0.6);
+    },
+  },
+  // Harvest: the creep's life drawn out in a green wisp to the Boneherd as it drops.
+  harvest: {
+    impact(s, e) {
+      const fx = s.fx, src = s.seen.get(e.src), t = e.ids?.[0] !== undefined ? s.seen.get(e.ids[0]) : undefined;
+      const at = chest(s, t ?? e, 0.8);
+      fx.flare(at[0], at[1], at[2], { size: 1.4, color: [0.8, 2.6, 0.9], alpha: 0.8, life: 0.2 });
+      for (let i = 0; i < 14; i++) fx.mote(at[0] + fx.rr(-0.2, 0.2), at[1], at[2] + fx.rr(-0.2, 0.2), { vel: [0, fx.rr(0.8, 2), 0], life: fx.rr(0.4, 0.8), size: 0.06, color: [0.6, 2.4, 0.8], drag: 1 });
+      if (src) fx.bolt(at, chest(s, src, 1.3), { life: 0.3, color: [0.6, 2.2, 0.8], width: 0.05 });
+      fx.sound('squelch', e.x, e.z, 0.6, 0.4);
+    },
+  },
+
+  // ---- Puppeteer
+  // Puppet Strings: violet threads snap from the Puppeteer to its victim, which is yanked in.
+  puppetStrings: {
+    cast(s, e) {
+      s.fx.sound('zap', e.x, e.z, 0.5, 0.15);
+    },
+    impact(s, e) {
+      const fx = s.fx, src = s.seen.get(e.src), t = e.ids?.[0] !== undefined ? s.seen.get(e.ids[0]) : undefined;
+      const to = chest(s, t ?? e, 1.0);
+      if (src) {
+        const from = chest(s, src, 1.6);
+        for (const off of [-0.12, 0, 0.12]) fx.bolt([from[0] + off, from[1], from[2]], to, { life: 0.45, color: [2.2, 0.8, 2.6], width: 0.025 });
+      }
+      fx.flare(to[0], to[1], to[2], { size: 1.3, color: [2.4, 0.9, 2.6], alpha: 0.9, life: 0.15 });
+      fx.sparks(to[0], to[1], to[2], { n: 10, speed: 2.5, color: [2.4, 0.9, 2.6], size: 0.04 });
+      fx.light(to[0], to[1] + 0.3, to[2], { color: 0xff70f0, intensity: 90, dur: 0.25, range: 6 });
+      fx.sound('charge', e.x, e.z, 0.5, 0.5);
+    },
+  },
+  // Hex Ward: a violet flash where it lands, and its ring of reach a moment.
+  hexWard: {
+    cast(s, e) {
+      s.fx.sound('rise', e.x, e.z, 0.4, 0.5);
+    },
+    impact(s, e) {
+      const fx = s.fx, y = s.heightAt(e.x, e.z), r = ABILITIES.hexWard.radius;
+      fx.shockwave(e.x, y + 0.08, e.z, { size: r * 2.2, color: [2.0, 0.6, 2.4], alpha: 0.8, life: 0.7 });
+      fx.flare(e.x, y + 1.1, e.z, { size: 1.6, color: [2.6, 1.0, 2.8], alpha: 0.9, life: 0.2 });
+      fx.dust(e.x, y + 0.1, e.z, { n: 4, size: 0.6, speed: 1.4 });
+      fx.light(e.x, y + 1.2, e.z, { color: 0xff70f0, intensity: 100, dur: 0.35, range: 8 });
+    },
+  },
+  // Dominate wearing off (or taken): the unit shakes off a burst of violet threads.
+  dominate: {
+    impact(s, e) {
+      const fx = s.fx, t = e.ids?.[0] !== undefined ? s.seen.get(e.ids[0]) : undefined, at = chest(s, t ?? e, 1.0);
+      fx.flare(at[0], at[1], at[2], { size: 1.6, color: [2.4, 0.8, 2.6], alpha: 0.9, life: 0.2 });
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        fx.mote(at[0], at[1], at[2], { vel: [Math.cos(a) * 2, fx.rr(0.5, 1.5), Math.sin(a) * 2], life: fx.rr(0.3, 0.6), size: 0.05, color: [2.4, 0.9, 2.6], drag: 2 });
+      }
+      fx.sound('zap', e.x, e.z, 0.5, 0.6);
+    },
+  },
+
   // ---- The Frost Jotun
   // Its stomp: a ring of frost the width of its reach, and the ground shakes.
   stomp: {

@@ -27,7 +27,7 @@ export function campCleared(ctx: Ctx, camp: number, killerId: EntityId, team: nu
   if (player) addXp(ctx, player, RULES.xp.camp);
   // Light on Foot: every clear by its side takes a little off the Skirmisher's beacon.
   const cmd = state.players.find((p) => p.team === team && p.command && p.abilities.some((a) => a.key === 'lightOnFoot' && a.level > 0));
-  if (cmd?.command) cmd.command.beaconAt = Math.max(0, cmd.command.beaconAt - Math.round(atLevel(ABILITIES.lightOnFoot.values.beaconCdr, 1) * TICK_RATE));
+  if (cmd?.command?.ready['beacon'] !== undefined) cmd.command.ready['beacon'] -= Math.round(atLevel(ABILITIES.lightOnFoot.values.beaconCdr, 1) * TICK_RATE);
   if (hero && c.buff) {
     for (const k of CAMP_BUFFS) removeBuff(ctx, hero, k);
     addBuff(ctx, hero, { key: c.buff, src: hero, duration: RULES.campBuffs.duration, value: RULES.campBuffs[c.buff] });

@@ -14,7 +14,7 @@ export const VISION_CELL = 1;
 
 /** How far each kind of unit sees. */
 const SIGHT: Record<UnitCategory, number> = { hero: 11, creep: 8, structure: 10, neutral: 0 };
-const SIGHT_KIND: Record<string, number> = { core: 13, guard: 7 };
+const SIGHT_KIND: Record<string, number> = { core: 13, guard: 7, hexWard: 7 };
 
 export const sightOf = (kind: string): number => SIGHT_KIND[kind] ?? SIGHT[unitDef(kind).category];
 

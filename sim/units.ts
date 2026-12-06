@@ -1,7 +1,7 @@
 // Creating, finding, damaging and removing units.
 
 import { BOSS, bossSlain } from './boss';
-import { commanderOf, heroOf, killIncome } from './roles';
+import { commanderOf, harvestCorpse, heroOf, killIncome } from './roles';
 import { addXp } from './xp';
 export { addXp } from './xp';
 import { campCleared } from './camps';
@@ -38,6 +38,8 @@ export interface UnitSpawn {
   dmgMul?: number;
   /** Who called it (a Commander's beacon), for the cap on how many may live. */
   by?: PlayerId;
+  /** The Commander order that spawned it. */
+  from?: string;
 }
 
 export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit {
@@ -60,6 +62,7 @@ export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit 
     ...(s.hpMul ? { hpMul: s.hpMul } : {}),
     ...(s.dmgMul ? { dmgMul: s.dmgMul } : {}),
     ...(s.by !== undefined ? { by: s.by } : {}),
+    ...(s.from !== undefined ? { from: s.from } : {}),
     mana: 0,
     buffs: [],
     castT: 0,
@@ -177,6 +180,7 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
   const killerTeam = findUnit(ctx.state, src.id)?.team ?? p?.team;
   if (killerTeam !== undefined) {
     killIncome(ctx.state, killerTeam, dst);
+    harvestCorpse(ctx.state, killerTeam, dst);
   }
   // The last of a camp (or patrol): it starts its respawn clock, and pays and buffs its killer.
   if (dst.camp >= 0 && dst.kind !== BOSS && !ctx.state.units.some((o) => !o.dead && o.camp === dst.camp)) {

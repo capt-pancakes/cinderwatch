@@ -50,17 +50,15 @@ Every simulation in spec 11.1 becomes a test at our scale. For example, "an unsu
 ### 4.1 The Commander
 
 - A hero-like unit with a body on the map. It has a weak attack, levels, spells and items, and it can be killed: 40 gold to the killer's war chest and a respawn timer, but its banked gold is kept.
-- It spends the **war chest** on waves:
-  - **Auto:** buys a 150-gold wave the moment it can afford one.
-  - **Manual:** banks gold, then buys a 280-gold Reinforced wave down a chosen lane.
-
-  Spawning is allowed only inside the base zone, and the server checks this. Spells work anywhere.
-- **Archetypes:**
-  - **Bastion** (the spec's turtle "Warden"): Chilling Ground, Mending Rain, Fortified Waves.
-  - **Skirmisher:** Static Lash, Blighted Ground, Vanguard Beacon (mobile summon), Light on Foot.
-
-  Their effects map onto existing machinery: slow, burn, and a heal-over-time buff, and `callGuard`-style summons that attack-move to the nearest lane.
-- **Bot Commanders:** a bot plays any Commander slot. That means wave buying (auto or banking), lane choice from tower pressure, and spells, built on the existing bot framework.
+- It spends the **war chest** on **orders** (`shared/data/orders.ts`, `sim/orders.ts`). Every Commander has a plain wave, and each kind has its own kit (see "The Commander rework" in section 6).
+  - Orders that spawn units work only inside the base zone (the server checks this), and each lane takes one of a Commander's spawns every 9 s.
+  - Every other order, and every spell, works anywhere, within the order's own reach.
+- **Kinds** (spells, then orders):
+  - **Bastion**, the fortifier: Chilling Ground, Mending Rain, Fortified Waves (innate). Orders: Shieldbearers, Reinforced Wave, Overcharge (a tower), Rallying Banner (an allied hero).
+  - **Skirmisher**, the raider: Static Lash, Blighted Ground, Light on Foot (innate). Orders: Wolf Riders, Warband, War Drums (a lane), Vanguard Beacon.
+  - **Boneherd**, the necromancer: Bone Spear, Harvest (deny one of your own creeps), Graveyard (innate). Orders: Raise Dead and Corpse Ogre, paid in corpses.
+  - **Puppeteer**, the controller: Puppet Strings (a pull), Hex Ward, Marionette (innate). Orders: Dominate (an enemy creep, or from level 5 a jungle monster).
+- **Bot Commanders:** a bot plays any Commander slot, using its kind's whole kit and its spells, built on the existing bot framework.
 
 ### 4.2 Two purses
 
@@ -310,6 +308,51 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
 - **Commander spells reach further:** Chilling Ground, Mending Rain and Blighted Ground 8 (were 6), Static Lash 6 (was 4.3). Still not global: from the zone they reach just past the Core.
 - **Measured (3v3 normal bots, 6 seeds):** every match finished, in 7.8–14 minutes (was 11–18 on the same seeds), with Fighters at level 4–7 and Commanders at 8–11 at the end. Experience pacing is better, because there are more mobs.
 - **For S7:** the Skirmisher, Vanguard and Stormcaller side won all 12 of these matches, on either side of the map, against Bastion, Warden and Ranger. That's a team-makeup imbalance to tune.
+
+### The Commander rework (playtest feedback: "more variety in gameplay")
+Commanders no longer just buy the same waves. Each kind has its own kit of **orders**, bought from the war chest (or, for the Boneherd, its graveyard), next to its spells. Auto-spawn is gone; the timed waves cover the basics.
+- **The rules every order shares** (`shared/data/orders.ts` has the numbers, `sim/orders.ts` the effects; a new order is one entry in each):
+  - **Spawns** come only from the base zone, and each lane takes one of a Commander's spawns every 9 s, whatever the order.
+  - **Everything else works anywhere.** Overcharge takes any of your towers. Banner and Dominate reach 10 and 9 from the Commander.
+  - Each order has its own cooldown where it needs one. Units an order spawns are marked with it, which is how caps work: one Corpse Ogre, four beacon footmen.
+- **Bastion, the fortifier:**
+  - Shieldbearers: 3 armored units (170 health, 4 armor) that walk at the head of the column, for 160.
+  - Reinforced Wave: as before, for 280.
+  - Overcharge: one tower fires 50% faster and takes 40% less damage for 8 s; 100, cooldown 30 s.
+  - Rallying Banner: an allied hero within 10 gets +3 armor and 8 health a second for 10 s; 80, cooldown 20 s.
+  - Everything it spawns is Fortified.
+- **Skirmisher, the raider:**
+  - Wolf Riders: 3 fast hunters (speed 3.6), poor against towers (×0.6 instead of ×2.9), for 150.
+  - Warband: 7 footmen, for 280.
+  - War Drums: every one of its creeps in a lane, wherever they are, is 30% faster and attacks 30% faster for 10 s; 90, cooldown 30 s.
+  - Vanguard Beacon: as before.
+- **Boneherd, the necromancer (new):**
+  - **Graveyard** (innate): each enemy creep or jungle monster its side kills leaves a corpse, up to 60.
+  - **Harvest:** denies one of its own creeps at half health or less. The creep dies, the enemy gets nothing for it, and the Boneherd gains 2 corpses and 30 mana.
+  - **Bone Spear:** 55 damage and a 25% slow.
+  - **Raise Dead:** 4 skeletons for 10 corpses.
+  - **Corpse Ogre:** a 1,300-health tower-breaker for 35 corpses. One at a time, cooldown 90 s.
+- **Puppeteer, the controller (new):**
+  - **Dominate:** takes an enemy creep within 9 for 15 s, for 90 gold, cooldown 25 / 20 / 15 s by level. The creep turns, is healed in full, hits 25% harder (Marionette, innate), and pushes for the Puppeteer; then it goes back to its own side and lane. From level 5 it can take a jungle monster, which goes home to its camp afterwards.
+  - **Puppet Strings:** 30 damage and a 2.5-unit pull toward the Puppeteer.
+  - **Hex Ward:** a ward for 40 s that sees 7 around it and slows enemies within 2.5 by 25%. Two blows break it.
+- **On screen:**
+  - The Commander panel lists its kit, one key each: Z, C, V, T, G.
+  - X picks the lane for lane orders.
+  - Targeted orders aim like spells: click a tower, an ally or an enemy creep.
+  - Buttons show the price, the order's cooldown or the lane's, and grey out with a reason.
+  - New looks for both Commanders and all six new units. Effects for each new spell, order and buff.
+- **Bots:**
+  - **Bastion:** overcharges a tower under attack and banners a Fighter in a fight.
+  - **Skirmisher:** drums a lane at an enemy tower, and mixes Wolf Riders with waves.
+  - **Boneherd:** raises skeletons and saves for the ogre.
+  - **Puppeteer:** steps out under its own towers to Dominate.
+  - Easy bots only send plain waves.
+- **Tests:** `sim/orders.test.ts` (15) covers every order and new spell. `sim/commander.test.ts` was reworked for orders (20). All 225 pass.
+- **Measured (3v3 normal bots, 6 seeds, every Commander pairing):** matches ran 7.4–25.8 minutes, and every kind used its whole kit.
+  - Boneherds raised 23–113 times and built 3–13 ogres.
+  - Puppeteers Dominated 11–24 times.
+  - The Bastion + Warden + Ranger side still usually loses to Skirmisher + Vanguard + Stormcaller's side (now 5 of 6), which is still to tune in S7.
 
 ## 7. Risks to watch
 

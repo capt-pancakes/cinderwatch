@@ -12,6 +12,7 @@ import { manaRegen, maxHp, maxMana } from './stats';
 import { enemiesNear, forNear } from './spatial';
 import { findLive, type Order, type Unit } from './state';
 import { dealDamage, edgeDist, spawnUnit } from './units';
+import { addCorpses } from './roles';
 import { seen } from './vision';
 import type { Ctx } from './world';
 
@@ -56,6 +57,7 @@ export function castProblem(ctx: Ctx, u: Unit, slot: number, target: number): st
     if (!t) return `no target ${target}`;
     if (t.team !== u.team) return 'must target an ally';
     if (unitDef(t.kind).category === 'structure') return 'cannot target a structure';
+    if (def.creepBelow !== undefined && (unitDef(t.kind).category !== 'creep' || t.hp > maxHp(t) * def.creepBelow)) return `pick one of your creeps at ${Math.round(def.creepBelow * 100)}% health or less`;
   }
   if (def.targeting === 'unit') {
     const t = findLive(ctx.state, target);
@@ -267,6 +269,49 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
 
   lightOnFoot() {
     // Passive: see PASSIVES in passives.ts (and camps.ts for the beacon).
+  },
+
+  // -------------------------------------------------------------- Boneherd
+  boneSpear(ctx, u, lvl, def, _x, _z, t) {
+    if (!t) return;
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'boneSpear', x: t.x, z: t.z, ids: [t.id] });
+    dealDamage(ctx, u, t, v(def, 'damage', lvl), 'magic');
+    addBuff(ctx, t, { key: 'slow', src: u, duration: v(def, 'duration', lvl), value: v(def, 'slow', lvl) });
+  },
+
+  harvest(ctx, u, lvl, def, _x, _z, t) {
+    if (!t) return;
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'harvest', x: t.x, z: t.z, ids: [t.id] });
+    // Denied: killed by its own side, so the enemy gets no gold or experience for it.
+    dealDamage(ctx, u, t, t.hp + 1, 'pure');
+    addCorpses(ctx.state, u.team, v(def, 'corpses', lvl));
+    u.mana = Math.min(maxMana(u), u.mana + v(def, 'mana', lvl));
+  },
+
+  graveyard() {
+    // Innate: see harvestCorpse in roles.ts.
+  },
+
+  // ------------------------------------------------------------- Puppeteer
+  puppetStrings(ctx, u, lvl, def, _x, _z, t) {
+    if (!t) return;
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'puppetStrings', x: t.x, z: t.z, ids: [t.id] });
+    dealDamage(ctx, u, t, v(def, 'damage', lvl), 'magic');
+    if (t.dead) return;
+    // Toward the Puppeteer, but never past it.
+    const dx = u.x - t.x, dz = u.z - t.z, d = Math.hypot(dx, dz);
+    const pull = Math.min(v(def, 'pull', lvl), Math.max(0, d - unitDef(u.kind).radius - unitDef(t.kind).radius - 0.3));
+    if (pull > 0.05) knock(ctx, u, t, dx, dz, pull);
+  },
+
+  hexWard(ctx, u, lvl, def, x, z) {
+    const w = spawnUnit(ctx.state, { kind: 'hexWard', team: u.team, owner: u.owner, x, z }, ctx.events);
+    w.expiresAt = ctx.state.tick + Math.round(v(def, 'duration', lvl) * TICK_RATE);
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'hexWard', x, z, ids: [w.id] });
+  },
+
+  marionette() {
+    // Innate: see Dominate in orders.ts and the 'dominated' buff.
   },
 
   soulDrain(ctx, u, lvl, def, _x, _z, t) {

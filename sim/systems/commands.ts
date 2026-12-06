@@ -10,7 +10,7 @@ import { findLive } from '../units';
 import { buy, sell, useItem } from '../items';
 import { buyback } from '../waves';
 import { removeBuff } from '../buffs';
-import { beacon, manualWave, setAuto } from '../commander';
+import { giveOrder } from '../orders';
 import { seen } from '../vision';
 import type { Ctx } from '../world';
 import { clearPath } from './movement';
@@ -39,11 +39,11 @@ export function applyCommand(ctx: Ctx, env: CommandEnvelope): void {
     return;
   }
 
-  // The Commander's orders are the player's too: its waves come from the war chest.
-  if (cmd.t === 'autoSpawn' || cmd.t === 'wave' || cmd.t === 'beacon') {
+  // The Commander's orders are the player's too: they are paid from the war chest (or the graveyard).
+  if (cmd.t === 'order') {
     const p = state.players.find((q) => q.id === player);
     if (!p) return reject(`no player ${player}`);
-    const why = cmd.t === 'autoSpawn' ? setAuto(state, p, cmd.on, cmd.lane) : cmd.t === 'wave' ? manualWave(ctx, p, cmd.lane) : beacon(ctx, p);
+    const why = giveOrder(ctx, p, cmd);
     if (why) reject(why);
     return;
   }

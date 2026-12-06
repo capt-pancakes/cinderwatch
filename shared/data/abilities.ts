@@ -34,6 +34,8 @@ export interface AbilityDef {
   direction?: boolean;
   /** Drawn as a line from the caster rather than a circle at the point. */
   line?: boolean;
+  /** Ally-targeted: only a creep (never a hero) at or below this fraction of its health. */
+  creepBelow?: number;
   /** Seconds from starting the cast to the effect. Another order in this time cancels it, free. */
   castPoint: number;
   cooldown: readonly number[];
@@ -207,6 +209,44 @@ export const ABILITIES = {
     values: { haste: [0.08], beaconCdr: [1] },
     text: 'Moves {haste} faster, and every camp or patrol its side clears takes {beaconCdr} s off the beacon.',
   },
+  // The Boneherd: a necromancer Commander that turns the dead into an army (see orders.ts: Raise Dead, Corpse Ogre).
+  boneSpear: {
+    name: 'Bone Spear', targeting: 'unit', range: 7, castPoint: 0.25,
+    cooldown: [9, 7, 5], mana: [40, 40, 40],
+    values: { damage: [55, 55, 55], slow: [0.25, 0.25, 0.25], duration: [1.5, 1.5, 1.5] },
+    text: 'A shard of bone for {damage} damage that slows its target by {slow} for {duration} s.',
+  },
+  harvest: {
+    name: 'Harvest', targeting: 'ally', range: 7, castPoint: 0.15, creepBelow: 0.5,
+    cooldown: [6, 5, 4], mana: [0, 0, 0],
+    values: { corpses: [2, 2, 2], mana: [30, 30, 30] },
+    text: 'Deny one of your own creeps at half health or less: it dies at once, the enemy gets nothing for it, and the graveyard gains {corpses} corpses. Restores {mana} mana.',
+  },
+  graveyard: {
+    name: 'Graveyard', targeting: 'passive', innate: true, range: 0, castPoint: 0,
+    cooldown: [0], mana: [0],
+    values: { perKill: [1], cap: [60] },
+    text: 'Every enemy creep or jungle monster its side kills leaves {perKill} corpse in the graveyard (up to {cap}). Corpses raise skeletons and the Corpse Ogre.',
+  },
+  // The Puppeteer: a Commander that takes the enemy's own units and pulls their heroes out of place.
+  puppetStrings: {
+    name: 'Puppet Strings', targeting: 'unit', range: 7, castPoint: 0.25,
+    cooldown: [14, 11, 8], mana: [60, 60, 60],
+    values: { damage: [30, 30, 30], pull: [2.5, 2.5, 2.5] },
+    text: 'Hooks an enemy for {damage} damage and yanks it {pull} units toward the Puppeteer.',
+  },
+  hexWard: {
+    name: 'Hex Ward', targeting: 'point', range: 8, radius: 2.5, castPoint: 0.3,
+    cooldown: [20, 16, 12], mana: [50, 50, 50],
+    values: { slow: [0.25, 0.25, 0.25], duration: [40, 40, 40], sight: [7, 7, 7] },
+    text: 'Plants a ward that sees {sight} units around it and slows enemies within its circle by {slow}. Lasts {duration} s, or until it is broken.',
+  },
+  marionette: {
+    name: 'Marionette', targeting: 'passive', innate: true, range: 0, castPoint: 0,
+    cooldown: [0], mana: [0],
+    values: { damage: [0.25] },
+    text: 'Units it Dominates are healed in full and deal {damage} more damage while they serve it.',
+  },
 } as const satisfies Record<string, AbilityDef>;
 
 export type AbilityKey = keyof typeof ABILITIES;
@@ -235,6 +275,6 @@ export function abilityText(key: string, level: number): string {
     const v = def.values[k];
     if (!v) return `{${k}}`;
     const n = atLevel(v, Math.max(1, level));
-    return k === 'slow' || k === 'haste' || k === 'attackSpeed' ? `${Math.round(n * 100)}%` : String(n);
+    return k === 'slow' || k === 'haste' || k === 'attackSpeed' || (k === 'damage' && n < 1) ? `${Math.round(n * 100)}%` : String(n);
   });
 }

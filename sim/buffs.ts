@@ -17,6 +17,8 @@
 //   shoulder / stance / thickSkin  the Vanguard's charge, stance and passive
 //   mending / lashed / blight / lightfoot  Commander spells: heal over time, slower attacks, poison, a light step
 //   focus  Vault's empowered next shot
+//   overcharge / rallied / drums  Commander orders: a tower firing faster and tougher, a hero's banner, a lane's war drums
+//   dominated  fighting for the Puppeteer's side; `value` is the team it goes back to
 //   might / fleet / ironhide  camp buffs: `value` more attack damage (a fraction) / move speed (a fraction) / armor
 //   burn     takes `value` magic damage per second
 //   rot      takes Grave Rot damage: `value` stacks at its ability `level` (see passives.ts)
@@ -33,7 +35,9 @@ import { ABILITIES, atLevel, type AbilityDef } from '../shared/data/abilities';
 import { RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
 import { isBlocked } from '../shared/map/grid';
-import { TICK_RATE, type DamageKind } from '../shared/protocol';
+import { ORDERS } from '../shared/data/orders';
+import { TICK_RATE, type DamageKind, type UnitTeam } from '../shared/protocol';
+import { joinLane } from './lanes';
 import { enemiesNear } from './spatial';
 import type { Attacker, Buff, Unit } from './state';
 import type { Ctx } from './world';
@@ -209,6 +213,35 @@ export const BUFFS = {
   focus: {},
   /** Light on Foot: a Skirmisher's light step. */
   lightfoot: { stats: { haste: (b) => b.value } },
+  // ------------------------------------------------------- Commander orders
+  /** Overcharge (Bastion): a tower attacks faster and takes less damage. */
+  overcharge: {
+    stats: { attackSpeed: () => ORDERS.overcharge.values.attackSpeed },
+    onDamage(_ctx, _dst, _b, hit) {
+      hit.amount *= 1 - ORDERS.overcharge.values.reduction;
+    },
+  },
+  /** Rallying Banner (Bastion): armor and health regeneration. */
+  rallied: { stats: { armor: () => ORDERS.banner.values.armor, regen: () => ORDERS.banner.values.regen } },
+  /** War Drums (Skirmisher): a lane's creeps move and attack faster. */
+  drums: { stats: { haste: () => ORDERS.warDrums.values.haste, attackSpeed: () => ORDERS.warDrums.values.attackSpeed } },
+  /** Dominate (Puppeteer): on the Puppeteer's side, hitting harder (Marionette); when it runs out, back to its own side (`value`). */
+  dominated: {
+    stats: { damagePct: () => atLevel(ABILITIES.marionette.values.damage, 1) },
+    onExpire(ctx, u, b) {
+      const team = b.value as UnitTeam;
+      u.team = team;
+      delete u.by;
+      delete u.from;
+      u.atkTarget = 0;
+      // A jungle monster goes home; a creep rejoins its own side's push from where it stands.
+      const camp = u.camp >= 0 ? ctx.state.map.camps?.[u.camp] : undefined;
+      if (camp?.path) u.orders = [{ t: 'patrol', camp: u.camp, i: 0 }];
+      else if (camp) u.orders = [{ t: 'camp', camp: u.camp, x: camp.x, z: camp.z }];
+      else u.orders = team === 0 || team === 1 ? joinLane(ctx.state, team, u.x, u.z) : [];
+      ctx.events.push({ t: 'impact', src: u.id, ability: 'dominate', x: u.x, z: u.z, ids: [u.id] });
+    },
+  },
 } satisfies Record<string, BuffDef>;
 
 /** The definition of a buff key, or undefined for a key nothing defines. */

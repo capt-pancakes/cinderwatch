@@ -152,8 +152,9 @@ export interface Unit {
   /** Creeps: extra health and damage multipliers (Reinforced waves). Absent: 1. */
   hpMul?: number;
   dmgMul?: number;
-  /** The player whose beacon called it, if any. */
+  /** The Commander whose order spawned it (or who Dominates it), if any; and that order. */
   by?: PlayerId;
+  from?: string;
   /** Heroes: what their player's items add (see sim/items.ts). Absent: nothing. */
   gear?: Gear;
   mana: number;

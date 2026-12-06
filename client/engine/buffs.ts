@@ -259,6 +259,48 @@ export const BUFFS: Record<string, BuffLook> = {
     },
   },
   // Thick Skin is passive and always on once towers fall: nothing to draw.
+  // ---- Commander orders
+  // Overcharge (a tower): crackling blue-white arcs about its top, a steady glow.
+  overcharge: {
+    draw({ s, u, y, dt }) {
+      const fx = s.fx, top = y + 4.2, k = 0.8 + 0.2 * Math.sin(s.t * 9 + u.id);
+      fx.glow(u.x, top, u.z, { size: 0.9 * k, color: [1.6, 2.2, 3.2], alpha: 0.9 });
+      fx.haze(u.x, top, u.z, { size: 3.2, color: [0.4, 0.6, 1.1], alpha: 0.35 * k });
+      fx.groundRing(u.x, y + 0.06, u.z, { size: 3.2, color: [0.8, 1.4, 2.6], alpha: 0.3 * k });
+      if (fx.rnd() < dt * 9) {
+        const a = fx.rr(0, Math.PI * 2), r = fx.rr(0.6, 1.2);
+        fx.bolt([u.x, top, u.z], [u.x + Math.cos(a) * r, top + fx.rr(-0.9, 0.4), u.z + Math.sin(a) * r], { life: 0.12, color: [1.6, 2.2, 3.2], width: 0.04 });
+      }
+    },
+  },
+  // Rallying Banner: a banner-gold aura, a bright ring at the feet, gold motes rising.
+  rallied: {
+    draw({ s, u, y, sc, dt }) {
+      const fx = s.fx, k = 0.8 + 0.2 * Math.sin(s.t * 5 + u.id);
+      fx.groundRing(u.x, y + 0.06, u.z, { size: 1.8 * k, color: [2.8, 2.0, 0.6], alpha: 0.5 });
+      fx.haze(u.x, y + 0.9 * sc, u.z, { size: [1.8 * sc, 2.2 * sc], color: [1.1 * k, 0.8 * k, 0.25 * k], alpha: 0.3 });
+      if (fx.rnd() < dt * 12) fx.mote(u.x + fx.rr(-0.4, 0.4), y + fx.rr(0.1, 0.5), u.z + fx.rr(-0.4, 0.4), { vel: [0, fx.rr(0.8, 1.6), 0], life: fx.rr(0.5, 0.9), size: 0.06, color: [3, 2.2, 0.7], drag: 1 });
+    },
+  },
+  // War Drums: a faint red-orange pulse at the feet, on the beat.
+  drums: {
+    draw({ s, u, y }) {
+      const beat = Math.max(0, Math.sin(s.t * 9));
+      s.fx.groundRing(u.x, y + 0.05, u.z, { size: 0.8 + beat * 0.4, color: [2.6, 0.9, 0.3], alpha: 0.2 + beat * 0.25 });
+    },
+  },
+  // Dominated: a magenta cast, and violet strings rising from its head and shoulders.
+  dominated: {
+    tint: [1.25, 0.75, 1.3],
+    draw({ s, u, y, top, sc }) {
+      const fx = s.fx, k = 0.75 + 0.25 * Math.sin(s.t * 4 + u.id), hi = top + 1.2;
+      for (const [ox, oz] of [[0, 0], [0.22 * sc, 0], [-0.22 * sc, 0]] as const) {
+        const from: P3 = [u.x + ox, y + (ox ? 1.2 : 1.5) * sc, u.z + oz];
+        fx.streak(from, [u.x + ox * 0.5, hi, u.z], { width: 0.02, color: [2.2 * k, 0.7 * k, 2.4 * k], alpha: 0.6 });
+      }
+      fx.glow(u.x, hi, u.z, { size: 0.2, color: [2.6, 0.9, 2.8], alpha: k });
+    },
+  },
 };
 /** Draw a unit's buffs, and colour its rig for them. */
 export function drawBuffs(s: Stage, u: DrawUnit, v: UnitView, dt: number): void {

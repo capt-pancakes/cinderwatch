@@ -38,12 +38,10 @@ export type Command =
   /** Dead: pay to come back now (see buybackCost). */
   | { t: 'buyback' }
   /**
-   * Commanders. Auto-spawn on or off, and where auto waves go (a lane, or -1:
-   * alternate). A manual wave down a lane. The Skirmisher's beacon.
+   * Commanders: give one of its orders (shared/data/orders.ts), down a lane or
+   * at a unit, as the order needs.
    */
-  | { t: 'autoSpawn'; on: boolean; lane: number }
-  | { t: 'wave'; lane: number }
-  | { t: 'beacon' };
+  | { t: 'order'; key: string; lane?: number; target?: EntityId };
 
 /** A command as the backend receives it: who sent it. */
 export interface CommandEnvelope {
@@ -78,7 +76,8 @@ export type SimEvent =
   /** A jungle camp or patrol was cleared by `team` (`player`'s hero landing the last blow, and getting `buff`). That side hears of it. */
   | { t: 'camp'; camp: number; team: Team; player: PlayerId | null; buff?: string; x: number; z: number }
   /** A Commander sent a wave (or a beacon's mobs). Its side hears of it. */
-  | { t: 'wave'; player: PlayerId; team: Team; lane: number; kind: 'auto' | 'manual' | 'beacon'; cost: number; x: number; z: number }
+  /** A Commander gave an order (`lane` -1 when it has none), from (x, z) or at `target`. */
+  | { t: 'order'; player: PlayerId; team: Team; key: string; lane: number; x: number; z: number; target?: EntityId }
   | { t: 'rejected'; player: PlayerId; reason: string }
   /** The boss woke in its pit, or fell (to `team`). Everyone hears of it. */
   | { t: 'boss'; action: 'spawn' | 'slain'; x: number; z: number; team?: Team }
@@ -180,11 +179,11 @@ export interface PlayerState {
   /** A bot's difficulty, or null for a person. */
   bot: BotLevel | null;
   /**
-   * Commanders: auto-spawn on or off, and its lane (-1: alternate, starting
-   * with `nextLane`); the tick the beacon is ready again; for each lane, the
-   * tick it can take another of this Commander's waves. Absent for Fighters.
+   * Commanders: for each order, the tick it is ready again; for each lane,
+   * the tick it can take another of this Commander's spawns; the Boneherd's
+   * corpses. Absent for Fighters.
    */
-  command?: { auto: boolean; lane: number; nextLane: number; beaconAt: number; laneAt: number[] };
+  command?: { ready: Record<string, number>; laneAt: number[]; corpses: number };
 }
 
 /** What the frontend sees after each tick. */

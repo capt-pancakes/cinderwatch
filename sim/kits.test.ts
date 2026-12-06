@@ -298,7 +298,6 @@ describe('S5 playtest', () => {
       ],
     });
     for (const p of S(sim).players) if (p.command) {
-      p.command.auto = false;
       p.abilities[0]!.level = 1;
       p.abilities[1]!.level = 1;
     }
@@ -334,18 +333,17 @@ describe('S5 playtest', () => {
     expect(has(b, 'blight') || has(s, 'blight') || has(g, 'mending')).toBe(false);
   });
 
-  it('a Skirmisher away from base: its beacon and spells work, its waves do not', () => {
+  it('a Skirmisher away from base: its beacon and spells work, its spawns do not', () => {
     const sim = createSim({ seed: 3, map: twoLaneMap(3), players: [{ id: 0, team: 0, hero: 'skirmisher', level: 5 }] });
     const p = S(sim).players[0]!, h = me(sim);
-    p.command!.auto = false;
     p.gold = 2000;
     p.abilities[0]!.level = 1;
     h.x = -6;
     h.z = 10;
     sim.step();
-    const ev = run(sim, ticks(0.5), [{ t: 'beacon' }]);
-    expect(ev.some((e) => e.t === 'wave' && e.kind === 'beacon')).toBe(true);
-    expect(run(sim, 1, [{ t: 'wave', lane: 0 }])).toContainEqual({ t: 'rejected', player: 0, reason: 'go back to your base to send waves' });
+    const ev = run(sim, ticks(0.5), [{ t: 'order', key: 'beacon' }]);
+    expect(ev.some((e) => e.t === 'order' && e.key === 'beacon')).toBe(true);
+    expect(run(sim, 1, [{ t: 'order', key: 'wave', lane: 0 }])).toContainEqual({ t: 'rejected', player: 0, reason: 'go back to your base to send units' });
     // Blighted Ground, out here: it goes off.
     p.abilities[1]!.level = 1;
     h.mana = 500;

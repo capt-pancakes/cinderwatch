@@ -29,7 +29,8 @@ import { maxHp, maxMana } from './stats';
 import { computeInvulnerable, expireSummons, regen, removeDead, spawnUnit, type UnitSpawn } from './units';
 import { respawnHeroes, spawnCamps, spawnHero, spawnWaves } from './waves';
 import { buildWorld, type Ctx, type World } from './world';
-import { autoSpawn, commanderIncome, startCommand } from './commander';
+import { commanderIncome, startCommand } from './commander';
+import { tickOrders } from './orders';
 
 export type { State } from './state';
 export type { UnitSpawn } from './units';
@@ -206,7 +207,8 @@ function wrap(state: State, world: World): Sim {
         case 'gold': return state.players.find((p) => p.id === e.player)?.team === viewer;
         case 'item': return state.players.find((p) => p.id === e.player)?.team === viewer;
         case 'rejected': case 'victory': case 'boss': case 'buyback': return true;
-      case 'wave': case 'camp': return e.team === viewer;
+      case 'camp': return e.team === viewer;
+        case 'order': return e.team === viewer || (e.target !== undefined && known(e.target));
       }
     };
     return {
@@ -232,7 +234,7 @@ function wrap(state: State, world: World): Sim {
       for (const env of botCommands(ctx)) applyCommand(ctx, env);
       for (const env of commands) applyCommand(ctx, env);
       spawnWaves(ctx);
-      autoSpawn(ctx);
+      tickOrders(ctx);
       spawnCamps(ctx);
       spawnBoss(ctx);
       respawnHeroes(ctx);

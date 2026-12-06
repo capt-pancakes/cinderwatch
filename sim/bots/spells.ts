@@ -255,4 +255,26 @@ const USES: Record<string, Use> = {
     }
     return null;
   },
+
+  // ---- Boneherd (graveyard is innate)
+  boneSpear(v, why, def, _l, slot, t) {
+    if (why !== 'fight' || !t || edgeDist(v.me, t) > def.range) return null;
+    return { t: 'cast', unit: v.me.id, slot, target: t.id };
+  },
+  harvest(v, _why, def, _l, slot) {
+    // Deny any of its own creeps low enough, in reach: a corpse and mana, and nothing for the enemy.
+    const c = v.allyCreeps.find((o) => o.owner === null && edgeDist(v.me, o) <= def.range && o.hp <= maxHp(o) * (def.creepBelow ?? 0.5));
+    return c ? { t: 'cast', unit: v.me.id, slot, target: c.id } : null;
+  },
+
+  // ---- Puppeteer (marionette is innate)
+  puppetStrings(v, why, def, _l, slot, t) {
+    // Yank a foe hero into its own side's reach (and its base's).
+    if (why !== 'fight' || !t || unitDef(t.kind).category !== 'hero' || edgeDist(v.me, t) > def.range) return null;
+    return { t: 'cast', unit: v.me.id, slot, target: t.id };
+  },
+  hexWard(v, why, def, _l, slot, t) {
+    if (why === 'fight' && t && dist(t, v.me) <= def.range) return { t: 'cast', unit: v.me.id, slot, x: t.x, z: t.z };
+    return null;
+  },
 };

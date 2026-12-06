@@ -19,11 +19,9 @@ const camps = map.camps!;
 const idx = (f: (c: CampSpec) => boolean) => camps.findIndex(f);
 const SMALL = idx((c) => c.size === 'small'), MEDIUM = idx((c) => c.size === 'medium'), PATROL = idx((c) => c.size === 'patrol');
 
-/** Team 0: a Commander (auto off, so its chest only moves for camps) and a Warden; team 1 a Warden. */
+/** Team 0: a Commander and a Warden; team 1 a Warden. */
 function jungle(): Sim {
-  const sim = createSim({ seed: 3, map, players: [{ id: 0, team: 0, hero: 'bastion' }, { id: 1, team: 0, hero: 'warden', level: 6 }, { id: 2, team: 1, hero: 'warden', level: 6 }] });
-  S(sim).players[0]!.command!.auto = false;
-  return sim;
+  return createSim({ seed: 3, map, players: [{ id: 0, team: 0, hero: 'bastion' }, { id: 1, team: 0, hero: 'warden', level: 6 }, { id: 2, team: 1, hero: 'warden', level: 6 }] });
 }
 const hero = (sim: Sim, id: number): Unit => S(sim).units.find((u) => u.id === S(sim).players[id]!.hero)!;
 const members = (sim: Sim, camp: number) => S(sim).units.filter((u) => !u.dead && u.camp === camp);

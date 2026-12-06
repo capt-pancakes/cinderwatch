@@ -25,7 +25,8 @@ import { demoScenario } from './demo';
 import { BIOMES } from './biomes';
 import { Minimap } from './minimap';
 import { DEFAULT_ZOOM, World, type DrawProjectile, type DrawUnit } from './engine/world';
-import { BUFF_NAMES, COMMAND_KEYS, Hud, ITEM_KEYS, KEYS, LANE_NAMES, nextAutoLane, pickHero, showSummary } from './hud';
+import { BUFF_NAMES, COMMAND_KEYS, Hud, ITEM_KEYS, KEYS, LANE_NAMES, pickHero, showSummary } from './hud';
+import { ORDERS, orderDef, ordersOf, type OrderDef, type OrderKey } from '../shared/data/orders';
 import { FIGHTERS } from '../shared/data/roster';
 
 const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
@@ -93,11 +94,11 @@ bridge.onTick((snap, events) => {
       if (e.player === me.id && e.buff) hud.toast(`${BUFF_NAMES[e.buff] ?? e.buff}, for ${RULES.campBuffs.duration} s`);
       else if (bridge.map.camps?.[e.camp]?.path) hud.announce('Your side cleared a patrol', '#9be07a');
     }
-    // Our side's Commander sent a wave.
-    if (e.t === 'wave' && e.team === me?.team) {
-      const where = e.kind === 'beacon' ? 'from a beacon' : `${LANE_NAMES[e.lane] ?? ''} lane`.trim();
-      if (e.player === me.id) hud.toast(e.kind === 'beacon' ? 'Beacon: mobs called' : `${e.kind === 'manual' ? 'Big wave' : 'Wave'} sent, ${where}`);
-      else if (e.kind !== 'auto') hud.announce(`Your Commander sent a ${e.kind === 'beacon' ? 'beacon' : 'big wave'}, ${where}`, '#9be07a');
+    // Our side's Commander gave an order.
+    if (e.t === 'order' && e.team === me?.team) {
+      const def = orderDef(e.key), where = e.lane >= 0 ? `, ${LANE_NAMES[e.lane] ?? ''} lane` : '';
+      if (def && e.player === me.id) hud.toast(`${def.name}${where}`);
+      else if (def && e.key !== 'wave') hud.announce(`Your Commander: ${def.name}${where}`, '#9be07a');
       minimap.ping(e.x, e.z);
     }
     if (e.t === 'buyback') {
@@ -202,10 +203,35 @@ const hud = new Hud({
   },
   buy: (item) => send({ t: 'buy', item }),
   buyback: () => send({ t: 'buyback' }),
-  autoSpawn: (on, lane) => send({ t: 'autoSpawn', on, lane }),
-  wave: (lane) => send({ t: 'wave', lane }),
-  beacon: () => send({ t: 'beacon' }),
+  order: (key, lane) => pressOrder(key, lane),
 });
+
+/** What each targeted order needs, for the toast when a click misses. */
+const ORDER_PICK: Record<string, string> = { tower: 'one of your towers', ally: 'an allied hero', enemy: 'an enemy creep' };
+
+/** The Commander order being aimed at a unit, or null. */
+let aimingOrder: OrderKey | null = null;
+
+/** A Commander order: lane and self orders go at once; the rest aim at a unit. */
+function pressOrder(key: OrderKey, lane: number): void {
+  const def: OrderDef = ORDERS[key];
+  attackMode = false;
+  aiming = -1;
+  if (def.targeting === 'lane') return send({ t: 'order', key, lane });
+  if (def.targeting === 'self') return send({ t: 'order', key });
+  aimingOrder = aimingOrder === key ? null : key;
+}
+
+/** The unit under a screen point that the aimed order could take. */
+function orderTarget(key: OrderKey, sx: number, sy: number): UnitState | undefined {
+  const def: OrderDef = ORDERS[key], team = meIn(cur)?.team;
+  return world.unitAt(sx, sy, cur.units, (u) => {
+    const cat = unitDef(u.kind).category;
+    if (def.targeting === 'tower') return u.team === team && u.kind === 'tower';
+    if (def.targeting === 'ally') return u.team === team && cat === 'hero';
+    return u.team !== team && (cat === 'creep' || (cat === 'neutral' && u.kind !== 'jotun'));
+  });
+}
 
 /** Commanders: whether it stands in its base zone, where it can spawn (as the backend decides). */
 function inBase(): boolean {
@@ -317,6 +343,16 @@ canvas.addEventListener('pointerdown', (ev) => {
   const hero = myHero(), p = world.groundAt(ev.clientX, ev.clientY);
   if (!hero || !p) return;
   const queue = ev.shiftKey;
+  if (aimingOrder) {
+    if (ev.button === 0) {
+      const t = orderTarget(aimingOrder, ev.clientX, ev.clientY);
+      if (!t) return hud.toast(`${ORDERS[aimingOrder].name}: pick ${ORDER_PICK[ORDERS[aimingOrder].targeting]}`);
+      send({ t: 'order', key: aimingOrder, target: t.id });
+      world.marker(t.x, t.z, ORDERS[aimingOrder].targeting === 'enemy' ? 'attack' : 'move');
+    }
+    aimingOrder = null; // right-click cancels
+    return;
+  }
   if (aiming >= 0) {
     if (ev.button === 0) fireAim(ev.clientX, ev.clientY, queue);
     else aiming = -1; // right-click cancels aiming
@@ -378,6 +414,7 @@ window.addEventListener('keydown', (ev) => {
     hud.toggleShop(false);
     attackMode = false;
     aiming = -1;
+    aimingOrder = null;
     learning = false;
   }
   if (!hero || ev.repeat) return;
@@ -389,14 +426,12 @@ window.addEventListener('keydown', (ev) => {
     } else pressAbility(slot, ev.shiftKey);
     return;
   }
-  // A Commander's keys: auto on/off, auto's lane, manual waves, the beacon.
-  const command = meIn(cur)?.command;
-  if (command) {
-    const K = COMMAND_KEYS, wave = K.waves.indexOf(k as (typeof K.waves)[number]);
-    if (k === K.auto) return send({ t: 'autoSpawn', on: !command.auto, lane: command.lane });
-    if (k === K.autoLane) return send({ t: 'autoSpawn', on: command.auto, lane: nextAutoLane(command.lane) });
-    if (wave >= 0) return send({ t: 'wave', lane: wave });
-    if (k === K.beacon) return send({ t: 'beacon' });
+  // A Commander's keys: the lane for lane orders, and the orders in panel order.
+  const p = meIn(cur);
+  if (p?.command) {
+    if (k === COMMAND_KEYS.lane) return hud.nextLane();
+    const i = (COMMAND_KEYS.orders as readonly string[]).indexOf(k), key = ordersOf(unitDef(p.heroKind!).hero?.archetype)[i];
+    if (key) return pressOrder(key, hud.orderLane);
   }
   if (k === 'l') learning = !learning && (meIn(cur)?.points ?? 0) > 0;
   else if (k === 'a') {
@@ -453,8 +488,13 @@ function frame(now: number): void {
     cam.x = damp(cam.x, hero.x, 6, dt);
     cam.z = damp(cam.z, hero.z, 6, dt);
   }
-  canvas.style.cursor = attackMode || aiming >= 0 ? 'crosshair' : 'default';
+  canvas.style.cursor = attackMode || aiming >= 0 || aimingOrder ? 'crosshair' : 'default';
   world.aim = null;
+  if (aimingOrder && hero) {
+    const def: OrderDef = ORDERS[aimingOrder], t = cam.mx >= 0 ? orderTarget(aimingOrder, cam.mx, cam.my) : undefined;
+    // Orders with a reach show it; a tower can be picked anywhere.
+    world.aim = { x: hero.x, z: hero.z, range: def.range ? def.range + unitDef(hero.kind).radius : 0, ok: !!t, ...(t ? { at: { x: t.x, z: t.z } } : {}) };
+  }
   const aimed = meIn(cur)?.abilities[aiming];
   if (hero && aimed) {
     const def = abilityDef(aimed.key), at = cam.mx >= 0 ? world.groundAt(cam.mx, cam.my) : null;
@@ -471,6 +511,8 @@ function frame(now: number): void {
       world.aim = { x: hero.x, z: hero.z, range: def.range, ok: true, ...(def.radius ? { radius: def.radius } : {}), ...(def.line ? { line: true } : {}), ...(spot ? { at: spot } : {}) };
     }
   } else if (aiming >= 0) aiming = -1;
+  if (!meIn(cur)?.command) aimingOrder = null;
+  hud.aimingOrder = aimingOrder;
   const mine = cur.units.find((u) => u.id === meIn(cur)?.hero);
   world.intent = mine ? { ...(mine.target === undefined ? {} : { target: mine.target }), ...(mine.goal ? { goal: mine.goal } : {}) } : null;
   world.draw(dt, units, projectiles, cam);

@@ -1,7 +1,7 @@
 // Attack projectiles from the snapshot, arcing from the shooter to the
 // target. How a shot looks depends on who fired it: flaming arrows from
 // archers and the Ranger, bigger ones from towers, soul-fire from the
-// Gravecaller. A new ranged hero with its own shot is a new entry in SHOTS.
+// Gravecaller, shells from cannons, spell-bolts from the Commanders. A new ranged hero with its own shot is a new entry in SHOTS.
 
 import type { EntityId } from '../../shared/protocol';
 import type { DrawProjectile, Stage, TorchLight } from './stage';
@@ -74,6 +74,21 @@ function shell(s: Stage, a: Shot, dt: number): void {
   }
 }
 
+/** A Commander's spell-bolt: a bright core in a coloured haze, a short tail, motes shed behind. */
+function spellBolt(core: [number, number, number], haze: [number, number, number], tail: [number, number, number]) {
+  return (s: Stage, a: Shot, dt: number): void => {
+    const fx = s.fx;
+    fx.glow(a.x, a.y, a.z, { size: 0.24, color: core, alpha: 1 });
+    fx.haze(a.x, a.y, a.z, { size: 0.8, color: haze, alpha: 0.4 });
+    fx.streak([a.x, a.y, a.z], [a.x - a.dx * 0.6, a.y - a.dy * 0.6, a.z - a.dz * 0.6], { width: 0.045, color: tail, alpha: 0.7 });
+    a.ember += dt * 20;
+    while (a.ember > 1) {
+      a.ember -= 1;
+      fx.mote(a.x, a.y, a.z, { vel: [fx.rr(-0.3, 0.3), fx.rr(0, 0.4), fx.rr(-0.3, 0.3)], life: fx.rr(0.2, 0.4), size: 0.045, color: tail, drag: 1.5 });
+    }
+  };
+}
+
 const ARROW: ShotLook = {
   height: 1.1, light: 16, color: 0xff9040,
   launch: (s, p) => s.fx.sound('bow', p.x, p.z, 0.5, s.fx.rnd()),
@@ -83,6 +98,16 @@ const ARROW: ShotLook = {
 /** By the kind of unit that fired; anything else shoots arrows. */
 const SHOTS: Record<string, ShotLook> = {
   tower: { ...ARROW, height: 4.2, light: 28, draw: flamingArrow(1.6) },
+  boneherd: {
+    height: 1.9, light: 14, color: 0xc8ffb0,
+    launch: (s, p) => s.fx.sound('zap', p.x, p.z, 0.22, s.fx.rnd()),
+    draw: spellBolt([2.6, 3.0, 2.2], [0.5, 0.9, 0.4], [1.6, 2.6, 1.2]),
+  },
+  puppeteer: {
+    height: 1.9, light: 14, color: 0xff70f0,
+    launch: (s, p) => s.fx.sound('zap', p.x, p.z, 0.22, s.fx.rnd()),
+    draw: spellBolt([3.0, 1.6, 3.2], [0.9, 0.3, 0.9], [2.4, 0.8, 2.6]),
+  },
   cannon: {
     height: 1.2, light: 10, color: 0xff8030,
     launch: (s, p) => s.fx.sound('cannon', p.x, p.z, 0.35, s.fx.rnd()),

@@ -133,6 +133,15 @@ export class World {
       fx.sound('coin', e.x, e.z, 0.7, fx.rnd());
     } else if (e.t === 'boss') {
       fx.sound(e.action === 'spawn' ? 'roar' : 'bossDie', CAM.x, CAM.z, 1, e.action === 'spawn' ? 0.2 : 1);
+    } else if (e.t === 'order') {
+      // A Commander's order: a flash on its target (a tower, a hero, a creep) or where it was given; lane spawns are heard by their horn.
+      const t = e.target === undefined ? undefined : s.seen.get(e.target);
+      if (!t && e.lane >= 0) return;
+      const x = t?.x ?? e.x, z = t?.z ?? e.z, y = this.heightAt(x, z), up = t?.kind === 'tower' ? 4.2 : 1.2;
+      const col: [number, number, number] = e.key === 'dominate' ? [2.4, 0.8, 2.6] : e.key === 'overcharge' ? [1.6, 2.2, 3.2] : [2.8, 2.1, 0.7];
+      fx.shockwave(x, y + 0.07, z, { size: 2.6, color: col, alpha: 0.8, life: 0.6 });
+      fx.flare(x, y + up, z, { size: 2, color: col, alpha: 0.9, life: 0.2 });
+      fx.sound(e.key === 'dominate' ? 'zap' : 'horn', x, z, 0.5, 0.5);
     } else if (e.t === 'victory') {
       fx.sound(e.team === 0 ? 'hornBoss' : 'beaconOut', CAM.x, CAM.z, 1);
     }

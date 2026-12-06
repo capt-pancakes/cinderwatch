@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { RULES } from '../shared/data/rules';
+import { ORDERS, ordersOf } from '../shared/data/orders';
 import { unitDef } from '../shared/data/units';
 import { twoLaneMap } from '../shared/map/twolane';
 import { TICK_RATE, type Command, type PlayerState, type SimEvent, type Team } from '../shared/protocol';
@@ -15,17 +16,15 @@ import { computeInvulnerable } from './units';
 import type { Ctx } from './world';
 import { buildWorld } from './world';
 import { Room } from '../server/room';
-import type { ServerMsg } from '../shared/net';
+import { parseClientMsg, type ServerMsg } from '../shared/net';
 
 const C = RULES.commander;
 const S = (sim: Sim) => sim.state as State;
 const map = twoLaneMap(3);
 
-/** Two Commanders (team 0: `a`, team 1: `b`), no Fighters, auto off unless asked. */
-function duel(a = 'bastion', b = 'skirmisher', auto = false): Sim {
-  const sim = createSim({ seed: 3, map, players: [{ id: 0, team: 0, hero: a }, { id: 1, team: 1, hero: b }] });
-  for (const p of S(sim).players) p.command!.auto = auto;
-  return sim;
+/** Two Commanders (team 0: `a`, team 1: `b`), no Fighters. */
+function duel(a = 'bastion', b = 'skirmisher'): Sim {
+  return createSim({ seed: 3, map, players: [{ id: 0, team: 0, hero: a }, { id: 1, team: 1, hero: b }] });
 }
 const P = (sim: Sim, id = 0): PlayerState => S(sim).players[id]!;
 const hero = (sim: Sim, id = 0): Unit => S(sim).units.find((u) => u.id === P(sim, id).hero)!;
@@ -36,7 +35,8 @@ const run = (sim: Sim, seconds: number): SimEvent[] => {
   return out;
 };
 const towers = (sim: Sim, team: number) => S(sim).units.filter((u) => !u.dead && u.kind === 'tower' && u.team === team);
-const mobs = (sim: Sim, team: number) => S(sim).units.filter((u) => !u.dead && u.kind === 'footman' && u.team === team);
+/** Live units a side's Commander has spawned (the timed waves are nobody's). */
+const sent = (sim: Sim, team: number) => S(sim).units.filter((u) => !u.dead && u.by !== undefined && u.team === team);
 const ctxOf = (sim: Sim): Ctx => ({ state: S(sim), world: buildWorld(map), events: [], dt: 1 / TICK_RATE, moved: new Set(), index: buildIndex(S(sim).units), invulnerable: computeInvulnerable(S(sim)), vision: computeVision(S(sim)) });
 const rejected = (ev: SimEvent[]) => ev.filter((e): e is Extract<SimEvent, { t: 'rejected' }> => e.t === 'rejected').map((e) => e.reason);
 
@@ -62,7 +62,6 @@ describe('S3 unit: income', () => {
 
   it('kills pay the killer side exactly: a mob 4, a Fighter 25, a Commander 40, a cleared camp 30', () => {
     const sim = createSim({ seed: 3, map, players: [{ id: 0, team: 0, hero: 'bastion' }, { id: 1, team: 1, hero: 'skirmisher' }, { id: 2, team: 1, hero: 'warden' }] });
-    for (const p of S(sim).players) if (p.command) p.command.auto = false;
     const ctx = ctxOf(sim), me = hero(sim, 0), chest = () => P(sim, 0).gold;
     const kill = (u: Unit) => {
       u.hp = 0.5;
@@ -98,35 +97,36 @@ describe('S3 unit: income', () => {
   });
 });
 
-/** Put a wave of team `team` down lane 0 now, and return its first mob. */
+/** A Commander's order (as player 0 unless said). */
+const order = (sim: Sim, key: string, extra: { lane?: number; target?: number } = {}, player = 0): SimEvent[] => send(sim, { t: 'order', key, ...extra }, player);
+const given = (ev: SimEvent[]) => ev.filter((e) => e.t === 'order');
+
+/** Put a Commander wave of team `team` down lane 0 now, and return its first mob. */
 function sendWaveNow(sim: Sim, team: Team): Unit {
   const p = S(sim).players.find((q) => q.team === team && q.command)!;
-  p.gold = Math.max(p.gold, C.manualCost);
-  send(sim, { t: 'wave', lane: 0 }, p.id);
-  return mobs(sim, team)[0]!;
+  p.gold = Math.max(p.gold, ORDERS.wave.cost);
+  order(sim, 'wave', { lane: 0 }, p.id);
+  return sent(sim, team)[0]!;
 }
 
 describe('S3 unit: spending', () => {
-  it('auto-spawn buys a wave the moment the chest holds the price, and not a coin before', () => {
+  it('a wave costs its price: refused a coin short, sent at exactly the price', () => {
     const sim = duel();
-    P(sim).command!.auto = true;
-    P(sim).gold = C.autoCost - 1;
-    const below = sim.step().events;
-    expect(below.some((e) => e.t === 'wave')).toBe(false);
-    expect(mobs(sim, 0)).toHaveLength(0);
-    P(sim).gold = C.autoCost;
-    const at = sim.step().events;
-    expect(at).toContainEqual(expect.objectContaining({ t: 'wave', player: 0, kind: 'auto', cost: C.autoCost }));
+    P(sim).gold = ORDERS.wave.cost - 1;
+    expect(rejected(order(sim, 'wave', { lane: 0 }))).toContain('not enough gold');
+    expect(sent(sim, 0)).toHaveLength(0);
+    P(sim).gold = ORDERS.wave.cost;
+    expect(given(order(sim, 'wave', { lane: 0 }))).toEqual([expect.objectContaining({ t: 'order', player: 0, key: 'wave', lane: 0 })]);
     expect(P(sim).gold).toBe(0);
-    expect(mobs(sim, 0)).toHaveLength(C.waveSize);
+    expect(sent(sim, 0)).toHaveLength(5);
   });
 
-  it("a Bastion's manual wave: five Reinforced mobs (+40% health, +20% damage), Fortified like all its mobs", () => {
+  it("a Bastion's Reinforced wave: five footmen with +40% health, +20% damage, Fortified like all its units", () => {
     const sim = duel('bastion');
-    P(sim).gold = C.manualCost;
-    send(sim, { t: 'wave', lane: 1 });
-    const ms = mobs(sim, 0);
-    expect(ms).toHaveLength(C.waveSize);
+    P(sim).gold = ORDERS.reinforced.cost;
+    order(sim, 'reinforced', { lane: 1 });
+    const ms = sent(sim, 0);
+    expect(ms).toHaveLength(5);
     const base = unitDef('footman');
     for (const m of ms) {
       expect(maxHp(m)).toBeCloseTo(base.hp * 1.4);
@@ -135,16 +135,22 @@ describe('S3 unit: spending', () => {
       expect(m.orders[0]).toMatchObject({ t: 'lane', lane: 1 });
     }
     expect(P(sim).gold).toBe(0);
-    expect(rejected(send(sim, { t: 'wave', lane: 0 }))).toContain('not enough gold');
   });
 
-  it("a Skirmisher's manual wave: seven plain mobs", () => {
+  it("a Skirmisher's Warband: seven plain footmen", () => {
     const sim = duel('skirmisher', 'bastion');
-    P(sim).gold = C.manualCost;
-    send(sim, { t: 'wave', lane: 0 });
-    const ms = mobs(sim, 0);
-    expect(ms).toHaveLength(C.skirmishWave);
+    P(sim).gold = ORDERS.warband.cost;
+    order(sim, 'warband', { lane: 0 });
+    const ms = sent(sim, 0);
+    expect(ms).toHaveLength(7);
     for (const m of ms) expect(maxHp(m)).toBe(unitDef('footman').hp);
+  });
+
+  it("each Commander has its own kit: another's order is refused", () => {
+    const sim = duel('bastion', 'skirmisher');
+    P(sim).gold = 10_000;
+    expect(rejected(order(sim, 'warband', { lane: 0 }))).toContain('no order "warband"');
+    expect(rejected(order(sim, 'nonsense', { lane: 0 }))).toContain('no order "nonsense"');
   });
 
   it('spawning works on the edge of the base zone, and not a step beyond', () => {
@@ -157,50 +163,49 @@ describe('S3 unit: spending', () => {
       h.orders = [{ t: 'hold' }];
     };
     at(C.baseRadius);
-    expect(rejected(send(sim, { t: 'wave', lane: 0 }))).toEqual([]);
+    expect(rejected(order(sim, 'wave', { lane: 0 }))).toEqual([]);
     at(C.baseRadius + 0.05);
-    expect(rejected(send(sim, { t: 'wave', lane: 0 }))).toContain('go back to your base to send waves');
-    // Auto-spawn holds off out there too, gold or no gold.
-    P(sim).command!.auto = true;
-    const before = mobs(sim, 0).length;
-    at(C.baseRadius + 0.05);
-    sim.step();
-    expect(mobs(sim, 0)).toHaveLength(before);
+    expect(rejected(order(sim, 'wave', { lane: 1 }))).toContain('go back to your base to send units');
   });
 
-  it('only a Commander sends waves; a Fighter is refused', () => {
+  it('only a Commander gives orders; a Fighter is refused', () => {
     const sim = createSim({ seed: 3, map, players: [{ id: 0, team: 0, hero: 'warden' }, { id: 1, team: 1, hero: 'bastion' }] });
     S(sim).players[0]!.gold = 10_000;
-    expect(rejected(send(sim, { t: 'wave', lane: 0 }))).toContain('only Commanders send waves');
-    expect(rejected(send(sim, { t: 'autoSpawn', on: true, lane: 0 }))).toContain('only Commanders send waves');
+    expect(rejected(order(sim, 'wave', { lane: 0 }))).toContain('only Commanders give orders');
   });
 
   it('the beacon: a Skirmisher at level 3 or more, anywhere, on its cooldown, for gold, up to a cap', () => {
     const sim = duel('skirmisher', 'bastion');
-    const p = P(sim), h = hero(sim);
+    const p = P(sim), h = hero(sim), B = ORDERS.beacon;
     p.gold = 10_000;
-    expect(rejected(send(sim, { t: 'beacon' }))).toContain(`the beacon comes at level ${C.beacon.level}`);
+    expect(rejected(order(sim, 'beacon'))).toContain(`Vanguard Beacon comes at level ${B.level}`);
     p.level = 3;
     // Far from base, out in the jungle near lane 1.
     h.x = -6;
     h.z = 12;
     h.orders = [{ t: 'hold' }];
-    const ev = send(sim, { t: 'beacon' });
-    expect(ev).toContainEqual(expect.objectContaining({ t: 'wave', kind: 'beacon', lane: 1, cost: C.beacon.cost }));
-    const called = mobs(sim, 0);
-    expect(called).toHaveLength(C.beacon.mobs);
+    const ev = order(sim, 'beacon');
+    expect(given(ev)).toEqual([expect.objectContaining({ key: 'beacon' })]);
+    const called = sent(sim, 0);
+    expect(called).toHaveLength(B.units.length);
     for (const m of called) expect(Math.hypot(m.x - h.x, m.z - h.z)).toBeLessThan(2);
-    expect(p.gold).toBe(10_000 - C.beacon.cost);
-    // Straight away again: cooling down.
-    expect(rejected(send(sim, { t: 'beacon' })).some((r) => r.startsWith('the beacon is ready in'))).toBe(true);
-    p.command!.beaconAt = 0;
-    send(sim, { t: 'beacon' });
-    expect(mobs(sim, 0)).toHaveLength(2 * C.beacon.mobs);
+    for (const m of called) expect(m.orders[0]).toMatchObject({ t: 'lane', lane: 1 });
+    expect(p.gold).toBe(10_000 - B.cost);
+    // Straight away again: cooling down (20 s at rank 1).
+    expect(rejected(order(sim, 'beacon')).some((r) => r.startsWith('Vanguard Beacon is ready in 20'))).toBe(true);
+    p.command!.ready = {};
+    order(sim, 'beacon');
+    expect(sent(sim, 0)).toHaveLength(2 * B.units.length);
     // At the cap (4 alive), the next is refused until some die.
-    p.command!.beaconAt = 0;
-    expect(rejected(send(sim, { t: 'beacon' }))).toContain('too many beacon mobs already');
-    // A Bastion has no beacon.
-    expect(rejected(send(sim, { t: 'beacon' }, 1))).toContain('only a Skirmisher has the beacon');
+    p.command!.ready = {};
+    expect(rejected(order(sim, 'beacon'))).toContain('too many from Vanguard Beacon already');
+    // Faster at higher ranks.
+    p.level = 7;
+    for (const m of sent(sim, 0)) m.dead = true;
+    sim.step();
+    p.command!.ready = {};
+    order(sim, 'beacon');
+    expect(p.command!.ready['beacon']! - S(sim).tick).toBe(12 * TICK_RATE - 1);
   });
 });
 
@@ -221,28 +226,37 @@ describe('S3 tweaks: timed waves for everyone, cannons, the lane cooldown', () =
     spawned.forEach((kinds, i) => expect(kinds.filter((k) => k === 'cannon')).toHaveLength(i === 1 || i === 4 ? map.lanes.length : 0));
   });
 
-  it('a lane takes one Commander wave every laneCooldown seconds; the other lane is free meanwhile', () => {
+  it('a lane takes one Commander spawn every laneCooldown seconds, whatever the order; the other lane is free meanwhile', () => {
     const sim = duel();
     P(sim).gold = 100_000;
-    const waves = (ev: SimEvent[]) => ev.filter((e) => e.t === 'wave').length;
-    expect(waves(send(sim, { t: 'wave', lane: 0 }))).toBe(1);
-    const ev = send(sim, { t: 'wave', lane: 0 });
-    expect(waves(ev)).toBe(0);
-    expect(rejected(ev).some((r) => r.startsWith('that lane takes another wave in'))).toBe(true);
-    expect(waves(send(sim, { t: 'wave', lane: 1 }))).toBe(1);
+    expect(given(order(sim, 'wave', { lane: 0 }))).toHaveLength(1);
+    const ev = order(sim, 'shieldbearers', { lane: 0 });
+    expect(given(ev)).toHaveLength(0);
+    expect(rejected(ev).some((r) => r.startsWith('that lane takes another spawn in'))).toBe(true);
+    expect(given(order(sim, 'shieldbearers', { lane: 1 }))).toHaveLength(1);
     run(sim, C.laneCooldown - 0.2);
-    expect(waves(send(sim, { t: 'wave', lane: 0 }))).toBe(0);
+    expect(given(order(sim, 'wave', { lane: 0 }))).toHaveLength(0);
     run(sim, 0.3);
-    expect(waves(send(sim, { t: 'wave', lane: 0 }))).toBe(1);
+    expect(given(order(sim, 'wave', { lane: 0 }))).toHaveLength(1);
+    // Orders that spawn nothing don't touch the lane's clock.
+    P(sim, 1).gold = 100_000;
+    P(sim, 1).level = 3;
+    const h = hero(sim, 1), home = map.spawns[1]!;
+    h.x = home.x;
+    h.z = home.z;
+    expect(given(order(sim, 'warDrums', { lane: 0 }, 1))).toHaveLength(1);
+    expect(given(order(sim, 'wave', { lane: 0 }, 1))).toHaveLength(1);
   });
 
-  it('banked gold cannot become one swarm: on auto, a rich chest sends at most one wave a lane per cooldown', () => {
-    const sim = duel('bastion', 'skirmisher', true);
+  it('banked gold cannot become one swarm: ordering every tick, a rich chest sends one spawn a lane per cooldown', () => {
+    const sim = duel('bastion', 'skirmisher');
     P(sim).gold = 100_000;
-    const ev = run(sim, 3 * C.laneCooldown);
-    const mine = ev.filter((e) => e.t === 'wave' && e.player === 0);
-    expect(mine).toHaveLength(3 * map.lanes.length);
-    expect(new Set(mine.map((e) => (e.t === 'wave' ? e.lane : -1)))).toEqual(new Set([0, 1]));
+    let n = 0;
+    for (let i = 0; i < 3 * C.laneCooldown * TICK_RATE; i++) {
+      const key = i % 2 ? 'wave' : 'shieldbearers';
+      n += given(sim.step([0, 1].map((lane) => ({ player: 0, cmd: { t: 'order', key, lane } }))).events).length;
+    }
+    expect(n).toBe(3 * map.lanes.length);
   });
 });
 
@@ -283,8 +297,8 @@ describe('S3 integration', () => {
     for (let i = 0; i < 12 * TICK_RATE; i++) {
       const inside = Math.hypot(h.x - home.x, h.z - home.z) <= C.baseRadius;
       P(sim).command!.laneAt = []; // (the lane cooldown is tested on its own)
-      const ev = sim.step([{ player: 0, cmd: { t: 'wave', lane: 0 } }]).events;
-      const ok = ev.some((e) => e.t === 'wave');
+      const ev = sim.step([{ player: 0, cmd: { t: 'order', key: 'wave', lane: 0 } }]).events;
+      const ok = given(ev).length > 0;
       // An order is judged where the Commander stood when it arrived (before this tick's step).
       expect(ok).toBe(inside);
       if (ok) accepted.push(i);
@@ -292,7 +306,6 @@ describe('S3 integration', () => {
       if (outFor === 2 * TICK_RATE) send(sim, { t: 'move', unit: h.id, x: home.x, z: home.z });
     }
     expect(outFor).toBeGreaterThan(TICK_RATE);
-    expect(mobs(sim, 0).length + S(sim).units.filter((u) => u.dead && u.kind === 'footman' && u.team === 0).length).toBeGreaterThan(0);
     expect(accepted.length).toBeGreaterThan(0);
   });
 
@@ -304,11 +317,11 @@ describe('S3 integration', () => {
     h.x = 0;
     h.z = 12;
     h.orders = [{ t: 'hold' }];
-    send(sim, { t: 'beacon' });
-    const called = mobs(sim, 0);
+    order(sim, 'beacon');
+    const called = sent(sim, 0);
     // An enemy wave down the same lane, toward them.
-    P(sim, 1).gold = C.manualCost;
-    send(sim, { t: 'wave', lane: 1 }, 1);
+    P(sim, 1).gold = ORDERS.reinforced.cost;
+    order(sim, 'reinforced', { lane: 1 }, 1);
     const ev = run(sim, 40);
     const lane1 = map.lanes[1]!.pts;
     let near = Infinity;
@@ -320,38 +333,43 @@ describe('S3 integration', () => {
 });
 
 describe('S3 playtest: bot Commanders', () => {
-  it('one on auto, one banking for manual waves: both send waves at a steady pace, and no chest ever goes negative', () => {
-    const sim = createSim({ seed: 5, map: twoLaneMap(5), players: [{ id: 0, team: 0, hero: 'bastion', bot: 'normal' }, { id: 1, team: 1, hero: 'skirmisher', bot: 'hard' }] });
-    const waves: SimEvent[][] = [[], []];
-    let lowest = Infinity;
-    for (let i = 0; i < 3 * 60 * TICK_RATE; i++) {
-      for (const e of sim.step().events) if (e.t === 'wave') waves[e.team]!.push(e);
-      for (const p of sim.state.players) lowest = Math.min(lowest, p.gold);
+  it('normal and hard bots of every kind spend steadily on their own kit for three minutes, and no chest ever goes negative', () => {
+    for (const [a, b] of [['bastion', 'skirmisher'], ['boneherd', 'puppeteer']] as const) {
+      const sim = createSim({ seed: 5, map: twoLaneMap(5), players: [{ id: 0, team: 0, hero: a, bot: 'normal' }, { id: 1, team: 1, hero: b, bot: 'hard' }] });
+      const keys: Set<string>[] = [new Set(), new Set()], counts = [0, 0];
+      let lowest = Infinity;
+      for (let i = 0; i < 3 * 60 * TICK_RATE; i++) {
+        for (const e of sim.step().events) if (e.t === 'order') {
+          keys[e.team]!.add(e.key);
+          counts[e.team]!++;
+        }
+        for (const p of sim.state.players) lowest = Math.min(lowest, p.gold);
+      }
+      expect(lowest).toBeGreaterThanOrEqual(0);
+      // Income is 20 a second: a spawn every 7.5 to 15 s or so, and more than plain waves.
+      for (const t of [0, 1]) {
+        expect(counts[t]).toBeGreaterThan(10);
+        expect(keys[t]!.size).toBeGreaterThan(1);
+        for (const k of keys[t]!) expect(ordersOf(unitDef([a, b][t]!).hero?.archetype)).toContain(k);
+      }
     }
-    expect(lowest).toBeGreaterThanOrEqual(0);
-    const auto = waves[0]!.filter((e) => e.t === 'wave' && e.kind === 'auto'), manual = waves[1]!.filter((e) => e.t === 'wave' && e.kind === 'manual');
-    // Auto: about one wave per 150 gold of income (8 + 12 a second): every 7.5 s or so.
-    expect(auto.length).toBeGreaterThan(15);
-    expect(auto.length).toBeLessThan(30);
-    // Manual: one per 280 gold, about every 14 s.
-    expect(manual.length).toBeGreaterThan(8);
-    expect(manual.length).toBeLessThan(16);
-    // The banker sends no auto waves (but the one that goes out before its first think: Commanders start on auto).
-    expect(waves[1]!.filter((e) => e.t === 'wave' && e.kind === 'auto').length).toBeLessThanOrEqual(1);
   }, 60_000);
 
-  it("over the network: a Fighter's seat can't send waves, a Commander's can", () => {
+  it("over the network: a Fighter's seat can't give orders, a Commander's can", () => {
     const room = new Room({ seed: 3, map, players: [{ id: 0, team: 0, hero: 'bastion' }, { id: 1, team: 0, hero: 'warden' }, { id: 2, team: 1, hero: 'skirmisher', bot: 'easy' }] });
     const got: SimEvent[][] = [[], []];
     const conns = [0, 1].map((k) => ({ send: (m: ServerMsg) => m.t === 'tick' && got[k]!.push(...m.events) }));
     for (const c of conns) room.join(c);
-    for (const p of room.sim.state.players) if (p.command && p.id === 0) p.command.auto = false;
     (room.sim.state as State).players[0]!.gold = 1000;
-    room.receive(conns[1]!, { t: 'cmd', seq: 1, cmd: { t: 'wave', lane: 0 } });
-    room.receive(conns[0]!, { t: 'cmd', seq: 1, cmd: { t: 'wave', lane: 0 } });
+    // As the server gets them: through the wire parser.
+    const msg = parseClientMsg(JSON.stringify({ t: 'cmd', seq: 1, cmd: { t: 'order', key: 'wave', lane: 0 } }))!;
+    expect(msg).not.toBeNull();
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 2, cmd: { t: 'order', key: 7 } }))).toBeNull();
+    room.receive(conns[1]!, msg);
+    room.receive(conns[0]!, msg);
     room.tick();
-    expect(got[1]!).toContainEqual({ t: 'rejected', player: 1, reason: 'only Commanders send waves' });
-    expect(got[0]!.some((e) => e.t === 'wave' && e.player === 0)).toBe(true);
+    expect(got[1]!).toContainEqual({ t: 'rejected', player: 1, reason: 'only Commanders give orders' });
+    expect(got[0]!.some((e) => e.t === 'order' && e.player === 0)).toBe(true);
   });
 });
 

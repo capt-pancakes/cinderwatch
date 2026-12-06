@@ -7,7 +7,8 @@ import { abilityDef, abilityText, atLevel, maxAbilityLevel } from '../shared/dat
 import { BOT_LEVELS, type BotLevel } from '../shared/data/bots';
 import { INVENTORY_SIZE, ITEMS, itemDef, type ItemKey, type ItemTier } from '../shared/data/items';
 import { abilityLevelCap, buybackCost, MAX_LEVEL, RULES } from '../shared/data/rules';
-import { UNITS, unitDef } from '../shared/data/units';
+import { ORDERS, orderRank, ordersOf, type OrderDef, type OrderKey } from '../shared/data/orders';
+import { UNITS, unitDef, type Archetype } from '../shared/data/units';
 import type { PlayerState, UnitState } from '../shared/protocol';
 import { BIOMES } from './biomes';
 
@@ -25,16 +26,14 @@ export interface HudHandlers {
   buy(item: ItemKey): void;
   /** Dead: pay to come back now. */
   buyback(): void;
-  /** Commanders: auto-spawn on or off and its lane (-1: alternate); a manual wave down a lane; the beacon. */
-  autoSpawn(on: boolean, lane: number): void;
-  wave(lane: number): void;
-  beacon(): void;
+  /** Commanders: give an order (lane orders go down `lane`; targeted ones start aiming). */
+  order(key: OrderKey, lane: number): void;
 }
 
 /** What the lanes are called on screen: lane 0 runs along the top of the map, lane 1 the bottom. */
 export const LANE_NAMES = ['Top', 'Bottom'] as const;
-/** Commander keys: T auto on/off, X auto's lane, Z / C a manual wave top / bottom, V the beacon. */
-export const COMMAND_KEYS = { auto: 't', autoLane: 'x', waves: ['z', 'c'], beacon: 'v' } as const;
+/** Commander keys: X picks the lane for lane orders; the orders themselves, in panel order. */
+export const COMMAND_KEYS = { lane: 'x', orders: ['z', 'c', 'v', 't', 'g', 'f'] } as const;
 
 export const ITEM_KEYS = ['1', '2', '3', '4', '5', '6'] as const;
 /** Buffs worth naming under the portrait: the camp buffs and the boss's. */
@@ -99,31 +98,53 @@ export class Hud {
   inBase = false;
   private readonly abilityRow: HTMLElement;
   private readonly command: HTMLElement;
-  private readonly cmd: { chest: HTMLElement; auto: HTMLButtonElement; lane: HTMLButtonElement; waves: HTMLButtonElement[]; beacon: HTMLButtonElement; note: HTMLElement };
+  private readonly cmd: { chest: HTMLElement; lane: HTMLButtonElement; row: HTMLElement; orders: { key: OrderKey; b: HTMLButtonElement }[]; arch: string | undefined; note: HTMLElement };
+  /** Commanders: the lane that lane orders go down (X switches it). */
+  orderLane = 0;
+  /** Commanders: the order being aimed at a unit, or null (set by main.ts). */
+  aimingOrder: OrderKey | null = null;
   private last: { p?: PlayerState; hero?: UnitState } = {};
   private updateCommand(p: PlayerState, tick: number): void {
-    const c = p.command!, C = RULES.commander, k = COMMAND_KEYS, ui = this.cmd;
+    const c = p.command!, k = COMMAND_KEYS, ui = this.cmd;
     const arch = unitDef(p.heroKind ?? 'bastion').hero?.archetype;
-    ui.chest.textContent = `War chest ${Math.floor(p.gold)}`;
-    ui.auto.textContent = `${k.auto.toUpperCase()} Auto: ${c.auto ? 'on' : 'off'}`;
-    ui.auto.classList.toggle('on', c.auto);
-    ui.auto.title = `Auto-spawn: a wave of ${C.waveSize} for ${C.autoCost} gold the moment the chest has it`;
-    ui.lane.textContent = `${k.autoLane.toUpperCase()} ${c.lane < 0 ? 'Alternate' : LANE_NAMES[c.lane]}`;
-    ui.lane.title = 'Where auto waves go';
-    const manual = arch === 'bastion' ? `Reinforced wave: ${C.waveSize} mobs, +40% health, +20% damage` : `Big wave: ${C.skirmishWave} mobs`;
-    ui.waves.forEach((b, i) => {
-      const wait = Math.max(0, Math.ceil(((c.laneAt[i] ?? 0) - tick) / 30));
-      b.textContent = `${k.waves[i]!.toUpperCase()} ${LANE_NAMES[i]} · ${wait > 0 ? `${wait} s` : C.manualCost}`;
-      b.title = `${manual}. A lane takes one of your waves every ${C.laneCooldown} s.`;
-      b.disabled = !this.inBase || p.gold < C.manualCost || wait > 0;
+    if (ui.arch !== arch) this.buildOrders(arch);
+    ui.chest.textContent = `War chest ${Math.floor(p.gold)}${arch === 'boneherd' ? ` · Corpses ${c.corpses}` : ''}`;
+    ui.lane.textContent = `${k.lane.toUpperCase()} Lane: ${LANE_NAMES[this.orderLane] ?? this.orderLane}`;
+    ui.lane.title = 'The lane your units go down (X switches it)';
+    const secs = (at: number | undefined) => Math.max(0, Math.ceil(((at ?? 0) - tick) / 30));
+    ui.orders.forEach(({ key, b }, i) => {
+      const def: OrderDef = ORDERS[key], rank = orderRank(def, p.level), wait = secs(c.ready[key]);
+      const laneWait = def.spawn ? secs(c.laneAt[this.orderLane]) : 0;
+      const price = def.resource === 'corpses' ? `${def.cost} corpses` : `${def.cost}`;
+      const hot = (k.orders[i] ?? '').toUpperCase();
+      b.textContent = rank === 0 ? `${hot} ${def.name} · level ${def.level}` : wait > 0 ? `${hot} ${def.name} · ${wait} s` : laneWait > 0 ? `${hot} ${def.name} · lane ${laneWait} s` : `${hot} ${def.name} · ${price}`;
+      b.title = def.text + (def.spawn ? ` Only from your base; a lane takes one of your spawns every ${RULES.commander.laneCooldown} s.` : '');
+      const short = def.resource === 'corpses' ? c.corpses < def.cost : p.gold < def.cost;
+      b.disabled = rank === 0 || wait > 0 || short || (!!def.spawn && (!this.inBase || laneWait > 0));
+      b.classList.toggle('on', this.aimingOrder === key);
     });
-    const rank = C.beacon.rankLevels.filter((l) => p.level >= l).length, wait = Math.ceil((c.beaconAt - tick) / 30);
-    ui.beacon.style.display = arch === 'skirmisher' ? '' : 'none';
-    ui.beacon.textContent = rank === 0 ? `${k.beacon.toUpperCase()} Beacon at level ${C.beacon.level}` : wait > 0 ? `${k.beacon.toUpperCase()} Beacon · ${wait} s` : `${k.beacon.toUpperCase()} Beacon · ${C.beacon.cost}`;
-    ui.beacon.title = `Vanguard Beacon: ${C.beacon.mobs} mobs where you stand, anywhere; they join the nearest lane`;
-    ui.beacon.disabled = rank === 0 || wait > 0 || p.gold < C.beacon.cost;
-    ui.note.textContent = this.inBase ? (c.auto ? 'Sending waves as gold comes in' : 'Banking gold') : 'Out of base: no waves until you return';
-    ui.note.classList.toggle('away', !this.inBase);
+    ui.note.textContent = this.aimingOrder ? `${ORDERS[this.aimingOrder].name}: click a target (right-click or Esc cancels)` : this.inBase ? `Units go down the ${LANE_NAMES[this.orderLane] ?? ''} lane` : 'Out of base: units only from your base; other orders work anywhere';
+    ui.note.classList.toggle('away', !this.inBase && !this.aimingOrder);
+  }
+
+  /** A button per order in this Commander's kit. */
+  private buildOrders(arch: Archetype | undefined): void {
+    const ui = this.cmd;
+    ui.row.replaceChildren();
+    ui.orders = ordersOf(arch).map((key) => {
+      const b = el('button', 'cmd-btn', ui.row);
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.on.order(key, this.orderLane);
+      });
+      return { key, b };
+    });
+    ui.arch = arch;
+  }
+
+  /** Commanders: switch the lane that lane orders go down. */
+  nextLane(): void {
+    this.orderLane = (this.orderLane + 1) % LANE_NAMES.length;
   }
 
   /** The slot being aimed, highlighted. */
@@ -184,27 +205,14 @@ export class Hud {
     this.command = el('div', 'hud-command', bar);
     const head1 = el('div', 'cmd-row', this.command);
     const chest = el('span', 'cmd-chest', head1);
-    const auto = el('button', 'cmd-btn', head1);
     const lane = el('button', 'cmd-btn', head1);
-    const row2 = el('div', 'cmd-row', this.command);
-    const waves = LANE_NAMES.map(() => el('button', 'cmd-btn', row2));
-    const beacon = el('button', 'cmd-btn', row2);
+    const orderRow = el('div', 'cmd-row cmd-orders', this.command);
     const note = el('div', 'cmd-note', this.command);
-    this.cmd = { chest, auto, lane, waves, beacon, note };
-    const click = (b: HTMLButtonElement, fn: () => void) => b.addEventListener('click', (ev) => {
+    this.cmd = { chest, lane, row: orderRow, orders: [], arch: undefined, note };
+    lane.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      fn();
+      this.nextLane();
     });
-    click(auto, () => {
-      const c = this.last.p?.command;
-      if (c) this.on.autoSpawn(!c.auto, c.lane);
-    });
-    click(lane, () => {
-      const c = this.last.p?.command;
-      if (c) this.on.autoSpawn(c.auto, nextAutoLane(c.lane));
-    });
-    waves.forEach((b, i) => click(b, () => this.on.wave(i)));
-    click(beacon, () => this.on.beacon());
     this.command.style.display = 'none';
 
     // The bag: gold, six slots, the shop button.
@@ -574,4 +582,4 @@ export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1, biome
 }
 
 /** Auto-spawn's lane, next in turn: alternate, then each lane. */
-export const nextAutoLane = (lane: number): number => (lane + 2) % (LANE_NAMES.length + 1) - 1;
+

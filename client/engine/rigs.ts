@@ -88,8 +88,60 @@ export const UNIT_LOOKS: Record<string, UnitLook> = {
     light: 0x9cff50,
     worn: { torso: ['vials'], head: ['hoodGreen'] },
   },
+  // The Boneherd: a skull mask over a dark robe, a bone staff, a sickly green-white pallor.
+  boneherd: {
+    gear: (I) => ({ scale: 1.16, weapon: I.boneStaff, wScale: 1.1, staff: true, robe: true }),
+    tint: [0.62, 0.78, 0.6],
+    light: 0x90e080,
+    worn: { head: ['skullMask'] },
+  },
+  // The Puppeteer: a violet hood and robe, the control cross of a marionette in hand.
+  puppeteer: {
+    gear: (I) => ({ scale: 1.12, weapon: I.puppetCross, wScale: 1.15, staff: true, robe: true }),
+    tint: [1.12, 0.86, 1.2],
+    light: 0xff70f0,
+    worn: { head: ['hoodViolet'] },
+  },
   // Lane creeps.
   footman: FOOTMAN,
+  // Commanders' creeps. The Bastion's Shieldbearer: a small soldier hidden behind a tower shield.
+  shieldbearer: {
+    gear: (I) => ({ scale: 0.82, weapon: I.blade, wScale: 0.9, shield: I.towerShield, helm: true, plate: true }),
+    tint: (team) => (team === 0 ? [1.05, 1.0, 0.85] : [0.85, 0.85, 1.0]),
+  },
+  // The Skirmisher's Wolf Rider: a big wolf in its side's colours (not the biome's: it isn't wild).
+  wolfRider: {
+    gear: () => ({ scale: 1.4 }),
+    tint: (team) => (team === 0 ? [1.6, 0.85, 0.4] : [0.45, 0.55, 1.15]),
+    lunge: true,
+    body: (E, e) => E.rigWolf(e),
+    eyes: { eye: [0.05, 0.27, 0.63, 0.04], glow: [3.4, 1.8, 0.3] }, death: 'fur', top: 1.3,
+  },
+  // The Boneherd's skeletons: small, the same bones on either side, lightly tinted for the side.
+  skeleton: {
+    gear: (I) => ({ scale: 0.72, weapon: I.sword, shamble: true }),
+    tint: (team) => (team === 0 ? [1.1, 1.15, 0.85] : [0.95, 0.85, 1.05]),
+    body: (E, e) => E.rigHuman(E.KIT.skel, E.SPEC.skel, e),
+    eyes: { eye: [0.058, 0.185, 0.152, 0.07], glow: [0.6, 3.2, 0.8] },
+  },
+  // The Corpse Ogre: a huge grey-green ogre stitched together, a club, green eyes.
+  corpseOgre: {
+    gear: (I) => ({ scale: 2.4, heavy: true, weapon: I.club, wScale: 1.3 }),
+    tint: [0.72, 0.9, 0.7],
+    body: (E, e) => E.rigHuman(E.KIT.ogre, E.SPEC.ogre, e),
+    eyes: { eye: [0.055, 0.125, 0.15, 0.06], glow: [0.8, 3.2, 0.9] }, death: 'rock', top: 3.4,
+  },
+  // The Puppeteer's Hex Ward: a carved post with a glowing violet gem. It never moves.
+  hexWard: {
+    gear: () => ({ scale: 1 }),
+    tint: null,
+    body: (E, e) => {
+      const M = E.xf(E._M[0], null, e.x, e.y, e.z, 0, e.yaw, 0, e.scale, e.scale, e.scale);
+      E.KIT.item.hexTotem.put(M, e.flash, null);
+      return M;
+    },
+    eyes: { eye: [0.05, 1.12, 0.0, 0.07], glow: [3.0, 0.8, 3.2] }, death: 'rock', top: 1.5,
+  },
   // The cannon: a squat, heavily armoured gunner at a wave's tail, lobbing shells over it.
   cannon: {
     gear: (I) => ({ scale: 1.12, weapon: I.warhammer, wScale: 0.9, shield: I.towerShield, helm: true, plate: true, heavy: true }),
