@@ -25,15 +25,15 @@ export interface Match {
 
 /** Every hero, so a side's bots can mix them. */
 const HEROES = Object.keys(UNITS).filter((k) => !!unitDef(k).hero);
-/** A hero other than `k`, if there is one. */
-const other = (k: string): string => HEROES.find((h) => h !== k) ?? k;
+/** The `i`th hero counting on from `k` (so a side of three is three different heroes). */
+const nth = (k: string, i: number): string => HEROES[(HEROES.indexOf(k) + i) % HEROES.length] ?? k;
 
 export function demoScenario(m: Match): SimConfig {
   const size = m.bot ? (m.size ?? 1) : 1;
   const players: NonNullable<SimConfig['players']> = [{ id: 0, team: 0, hero: m.hero, level: m.level ?? 1 }];
-  // Allies: the other heroes first, so a side isn't all one kind.
-  for (let i = 1; i < size; i++) players.push({ id: i, team: 0, hero: i % 2 ? other(m.hero) : m.hero, bot: m.bot! });
-  if (m.bot) for (let i = 0; i < size; i++) players.push({ id: size + i, team: 1, hero: i % 2 ? other(m.foe) : m.foe, bot: m.bot });
+  // Each side's heroes all differ (while there are enough heroes).
+  for (let i = 1; i < size; i++) players.push({ id: i, team: 0, hero: nth(m.hero, i), bot: m.bot! });
+  if (m.bot) for (let i = 0; i < size; i++) players.push({ id: size + i, team: 1, hero: nth(m.foe, i), bot: m.bot });
   return {
     seed: m.seed,
     viewer: 0,

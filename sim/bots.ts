@@ -190,6 +190,7 @@ function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] 
 /** What each hero buys, in order. Consumables come first; the rest stay. */
 const BUILDS: Record<string, readonly ItemKey[]> = {
   warden: ['salve', 'swiftBoots', 'cuirass', 'rubyCharm', 'ironBlade', 'wardplate', 'emberBlade', 'bloodheart'],
+  ranger: ['salve', 'swiftBoots', 'quickGloves', 'ironBlade', 'rubyCharm', 'emberBlade', 'windTreads', 'bloodheart'],
   stormcaller: ['clarity', 'salve', 'swiftBoots', 'sapphire', 'rubyCharm', 'stormcrown', 'bloodheart', 'windTreads'],
 };
 const DEFAULT_BUILD: readonly ItemKey[] = ['salve', 'swiftBoots', 'rubyCharm', 'cuirass', 'ironBlade', 'wardplate', 'bloodheart', 'emberBlade'];
@@ -552,6 +553,48 @@ const USES: Record<string, Use> = {
     if (!stuck && hpFrac(t) > 0.5 && !v.t.predict) return null;
     const at = lead(v, t, def.castPoint + atLevel(def.values['delay']!, lvl));
     return { t: 'cast', unit: v.me.id, slot, x: at.x, z: at.z };
+  },
+  piercingShot(v, why, def, _l, slot, t) {
+    if (why === 'fight' && t && dist(t, v.me) <= def.range) {
+      const at = lead(v, t, def.castPoint + dist(t, v.me) / 30);
+      return { t: 'cast', unit: v.me.id, slot, x: at.x, z: at.z };
+    }
+    if ((why === 'farm' && spareMana(v)) || why === 'push') {
+      // Down the line of the most creeps.
+      let best: Unit | undefined, n = 0;
+      for (const c of v.foeCreeps) {
+        if (dist(c, v.me) > def.range) continue;
+        const l = dist(c, v.me) || 1, dx = (c.x - v.me.x) / l, dz = (c.z - v.me.z) / l;
+        const k = v.foeCreeps.filter((o) => {
+          const along = (o.x - v.me.x) * dx + (o.z - v.me.z) * dz;
+          return along > 0 && along < def.range && Math.abs((o.x - v.me.x) * dz - (o.z - v.me.z) * dx) < (def.radius ?? 0.7) + 0.2;
+        }).length;
+        if (k > n) {
+          n = k;
+          best = c;
+        }
+      }
+      if (best && n >= 3) return { t: 'cast', unit: v.me.id, slot, x: best.x, z: best.z };
+    }
+    return null;
+  },
+  vault(v, why, def, _l, slot) {
+    if (why !== 'escape') return null;
+    // Away from the nearest enemy hero, toward home.
+    const foe = v.foeHeroes.reduce<Unit | undefined>((a, h) => (!a || dist(h, v.me) < dist(a, v.me) ? h : a), undefined);
+    if (!foe || dist(foe, v.me) > 7) return null;
+    const home = v.ctx.state.map.spawns[v.me.team]!;
+    const hx = home.x - v.me.x, hz = home.z - v.me.z, hl = Math.hypot(hx, hz) || 1;
+    const ax = v.me.x - foe.x, az = v.me.z - foe.z, al = Math.hypot(ax, az) || 1;
+    const dx = hx / hl + ax / al, dz = hz / hl + az / al, l = Math.hypot(dx, dz) || 1;
+    return { t: 'cast', unit: v.me.id, slot, x: v.me.x + (dx / l) * def.range, z: v.me.z + (dz / l) * def.range };
+  },
+  deadeye(v, why, def, lvl, slot, t) {
+    if (why !== 'fight' || !t || edgeDist(v.me, t) > def.range) return null;
+    // Save it for a finish, or for a target that can't walk off.
+    const dmg = atLevel(def.values['damage']!, lvl);
+    if (t.hp > dmg * 1.1 && hpFrac(t) > 0.45) return null;
+    return { t: 'cast', unit: v.me.id, slot, target: t.id };
   },
 };
 

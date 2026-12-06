@@ -102,6 +102,8 @@ export interface Aim {
   range: number;
   /** The area under the cursor, if the ability has one. */
   radius?: number;
+  /** A line ability: drawn from the caster toward `at`, `range` long and `radius` wide. */
+  line?: boolean;
   at?: { x: number; z: number };
   /** Whether a click here would be accepted. */
   ok: boolean;
@@ -385,6 +387,11 @@ export class World {
         if (v.hero) E.FX.add.push(u.x, v.e.y + 0.06, u.z, 1.9, 1.9, 0, 0, 0.5, 0.9, 0.35, 0.35, 4, 0, 0.52, 1);
         if (u.buffs.length) this.drawBuffs(u, v, dt);
         else v.e.tint = this.baseTint(v);
+        // Deadeye's aim: a red glint that brightens as the shot nears.
+        if (u.casting === 'deadeye') {
+          const k = Math.min(1, u.animT / ABILITIES.deadeye.castPoint);
+          E.FX.add.push(u.x, v.e.y + 1.35 * v.e.scale, u.z, 0.5 + k * 0.6, 0.5 + k * 0.6, 0, 0, 3, 0.6, 0.3, 0.4 + k * 0.6, 2, 0, 0, 0);
+        }
         if (v.light) {
           v.light.lx = u.x; v.light.ly = v.e.y + 2.2; v.light.lz = u.z;
           torches.push(v.light);
@@ -479,6 +486,8 @@ export class World {
     if (beast) {
       Object.assign(e, { scale: beast.scale, tint: beast.tint, heavy: u.kind === 'golem' || u.kind === 'jotun' });
       if (u.kind === 'jotun') Object.assign(e, { weapon: I.iceclub, wScale: 1.3 });
+    } else if (u.kind === 'ranger') {
+      Object.assign(e, { scale: 1.12, bow: true, draw: 0, pitch: 0, hood: true, tint: [0.98, 1.22, 0.86] });
     } else if (u.kind === 'stormcaller') {
       Object.assign(e, { scale: 1.16, weapon: I.staff, wScale: 1.1, staff: true, hood: true, robe: true, tint: [0.86, 0.95, 1.18] });
     } else if (hero) {
@@ -508,6 +517,18 @@ export class World {
     e.cast = 0;
     v.castHold = Math.max(0, v.castHold - dt);
     const buffs = u.buffs;
+    if (buffs.includes('dash')) {
+      // Vault: a quick bound.
+      e.mv = 1;
+      e.ph += dt * 16;
+      return;
+    }
+    if (e.bow && u.casting) {
+      // Bow abilities: draw over the cast point, aiming a touch high for the long shot.
+      e.draw = Math.min(1, u.animT / Math.max(0.1, abilityDef(u.casting).castPoint));
+      e.pitch = u.casting === 'deadeye' ? 0.2 : 0.1;
+      return;
+    }
     if (buffs.includes('charge')) {
       // Shield first, leaning into it.
       e.mv = 1;
@@ -676,6 +697,13 @@ export class World {
       case 'chainLightning':
         E.sfx('zap', e.x, e.z, 1, 0.5);
         break;
+      case 'piercingShot':
+        E.sfx('bow', e.x, e.z, 1, 0.3);
+        break;
+      case 'vault':
+        if (src) E.fxDust(src.x, this.heightAt(src.x, src.z) + 0.1, src.z, 5, 0.7, { speed: 2 });
+        E.sfx('slash', e.x, e.z, 0.5, 0.9);
+        break;
     }
   }
 
@@ -707,6 +735,34 @@ export class World {
       for (let i = 0; i < 18; i++) E.fxEmbers(e.x + E.rr(-1.5, 1.5), y + 0.3, e.z + E.rr(-1.5, 1.5), 2, 0.4);
       E.FX.shake = Math.min(1.4, E.FX.shake + 0.5);
       E.sfx('explode', e.x, e.z, 1.2, 0);
+    } else if (e.ability === 'piercingShot') {
+      // A streak of light down the arrow's path, and sparks on everything it passed through.
+      const src = this.lastSeen.get(e.src);
+      if (src) {
+        const sy = this.heightAt(src.x, src.z) + 1.1, n = 26;
+        for (let i = 0; i <= n; i++) {
+          const k = i / n, x = src.x + (e.x - src.x) * k, z = src.z + (e.z - src.z) * k;
+          E.fxPart(x, sy + (this.heightAt(x, z) + 1.1 - sy) * k, z, 0, E.rr(0, 0.4), 0, 0.25 + k * 0.2, 0.06, 2.6, 2.2, 1.1, { drag: 3 });
+        }
+        E.fxBolt([src.x, sy, src.z], [e.x, this.heightAt(e.x, e.z) + 1.1, e.z], 0.12, [2.2, 1.9, 1.0], 0.05);
+      }
+      for (const id of e.ids ?? []) {
+        const t = this.lastSeen.get(id);
+        if (t) E.fxSparks(t.x, this.heightAt(t.x, t.z) + 0.9, t.z, 8, 3, 2.4, 2, 1, { size: 0.05 });
+      }
+      if (e.ids?.length) E.sfx('arrowHit', e.x, e.z, 0.8, 0.2);
+    } else if (e.ability === 'deadeye') {
+      const src = this.lastSeen.get(e.src), t = e.ids?.[0] !== undefined ? this.lastSeen.get(e.ids[0]) : undefined;
+      const to = [t?.x ?? e.x, this.heightAt(e.x, e.z) + 1.0, t?.z ?? e.z];
+      if (src) {
+        const from = [src.x, this.heightAt(src.x, src.z) + 1.2, src.z];
+        E.fxBolt(from, to, 0.35, [3, 1.1, 0.5], 0.09);
+        E.fxBolt(from, to, 0.25, [3, 2.6, 1.6], 0.035);
+      }
+      E.fxSparks(to[0], to[1], to[2], 22, 5, 3, 1.4, 0.6, { size: 0.07, grav: 5 });
+      E.lightFlash(to[0], to[1]! + 0.4, to[2], 0xffb070, 150, 0.25, 9);
+      E.FX.shake = Math.min(1, E.FX.shake + 0.25);
+      E.sfx('cannon', e.x, e.z, 0.9, 0.9);
     } else if (e.ability === 'stomp') {
       // The boss's stomp: a ring of frost the width of its reach, and the ground shakes.
       const r = RULES.stomp.radius * 2.2;
@@ -727,6 +783,7 @@ export class World {
 
   private baseTint(v: UnitView): number[] | null {
     if (v.kind === 'stormcaller') return [0.86, 0.95, 1.18];
+    if (v.kind === 'ranger') return [0.98, 1.22, 0.86];
     if (v.kind === 'guard') return [1.2, 1.08, 0.82];
     if (v.hero) return [1.08, 1, 0.9];
     if (v.kind === 'archer' && v.team === 0) return [1, 0.9, 0.7];
@@ -765,7 +822,8 @@ export class World {
       if (E.rnd() < dt * 10) E.fxPart(u.x + E.rr(-0.35, 0.35), y + E.rr(0.1, 0.6), u.z + E.rr(-0.35, 0.35), 0, E.rr(0.5, 1.4), 0, E.rr(0.5, 1), 0.04, 0.9, 1.6, 2.6, { drag: 1 });
     }
     if (b.includes('bulwark')) E.FX.add.push(u.x, y + 0.05, u.z, 1.1, 1.1, 0, 0, 1.2, 0.9, 0.35, 0.18, 4, 0, 0.52, 1);
-    if ((b.includes('knock') || b.includes('charge')) && E.rnd() < dt * 30) E.fxDust(u.x, y + 0.1, u.z, 1, 0.5, { a: 0.4 });
+    if (b.includes('haste') && E.rnd() < dt * 14) E.fxPart(u.x + E.rr(-0.2, 0.2), y + E.rr(0.1, 0.4), u.z + E.rr(-0.2, 0.2), 0, E.rr(0.2, 0.6), 0, 0.4, 0.04, 1.2, 2, 0.9, { drag: 2 });
+    if ((b.includes('knock') || b.includes('charge') || b.includes('dash')) && E.rnd() < dt * 30) E.fxDust(u.x, y + 0.1, u.z, 1, 0.5, { a: 0.4 });
     if (b.includes('charge')) E.FX.add.push(u.x, y + 0.9, u.z, 1.8, 1.8, 0, 0, 1.6, 1.2, 0.5, 0.3, 2, 0, 0, 0);
     e.tint = tint;
   }
@@ -816,6 +874,17 @@ export class World {
 
   private drawAim(a: Aim): void {
     const ok = a.ok ? [1.6, 1.4, 0.6] : [2.2, 0.5, 0.35];
+    if (a.line && a.at) {
+      // A strip of glowing dots from the caster out to the arrow's reach.
+      const dx = a.at.x - a.x, dz = a.at.z - a.z, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, w = a.radius ?? 0.6;
+      for (let d = 0.8; d <= a.range; d += 0.45) {
+        for (const s of [-w, w]) {
+          const x = a.x + ux * d - uz * s, z = a.z + uz * d + ux * s;
+          this.E.FX.add.push(x, this.heightAt(x, z) + 0.1, z, 0.16, 0.16, 0, 0, ok[0]!, ok[1]!, ok[2]!, 0.9, 0, 0, 0, 0);
+        }
+      }
+      return;
+    }
     if (a.range > 0) this.ring(a.x, a.z, a.range, [1.2, 1.1, 0.7], 0.55);
     if (a.at && a.radius) {
       this.ring(a.at.x, a.at.z, a.radius, ok, 0.9);

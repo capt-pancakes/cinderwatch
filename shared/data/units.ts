@@ -78,6 +78,17 @@ export const UNITS = {
       blurb: 'A battle-mage from the storm spires. Lightning, fire, and guards on call.',
     },
   },
+  ranger: {
+    name: 'Ranger', category: 'hero',
+    hp: 500, regen: 1.0, armor: 1, speed: 3.3, turnRate: 13, radius: 0.36, acquireRange: 6, bounty: 200, xp: 100,
+    attack: { damage: 38, kind: 'physical', range: 5.0, windup: 0.3, backswing: 0.35, interval: 1.2, projectileSpeed: 18 },
+    hero: {
+      mana: 300, manaRegen: 1.2,
+      growth: { hp: 48, regen: 0.1, mana: 22, manaRegen: 0.1, damage: 3.0, armor: 0.3 },
+      abilities: ['piercingShot', 'vault', 'quickdraw', 'deadeye'],
+      blurb: 'A forest archer. Long shots, quick feet, and one arrow that never misses.',
+    },
+  },
   footman: {
     name: 'Footman', category: 'creep',
     hp: 220, regen: 0, armor: 2, speed: 2.4, turnRate: 8, radius: 0.32, acquireRange: 5, bounty: 40, xp: 45,

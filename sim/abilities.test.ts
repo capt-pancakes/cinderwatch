@@ -12,7 +12,7 @@ import { armor, maxHp, moveSpeed } from './stats';
 const field: MapSpec = { name: 'field', seed: 0, w: 60, h: 60, cell: 0.5, obstacles: [], blockers: [], lanes: [], structures: [], spawns: [{ x: -25, z: 0 }, { x: 25, z: 0 }] };
 
 /** A hero for player 0 at the left spawn (unit 1), plus `units`. */
-function arena(hero: 'warden' | 'stormcaller', ...units: UnitSpawn[]): Sim {
+function arena(hero: 'warden' | 'stormcaller' | 'ranger', ...units: UnitSpawn[]): Sim {
   return createSim({ seed: 3, map: field, players: [{ id: 0, team: 0, hero }], units });
 }
 const S = (sim: Sim) => sim.state as State;
@@ -269,5 +269,57 @@ describe('casting mid-fight', () => {
     run(walk, 2, [{ t: 'move', unit: 1, x: -10, z: 0 }]);
     run(walk, 1, [{ t: 'cast', unit: 1, slot: 1 }]);
     expect(unit(walk, 1)!.orders.map((o) => o.t)).toEqual(['cast']);
+  });
+});
+
+describe('the Ranger', () => {
+  it('Piercing Shot goes off at once at any range, and hits everything along its line', () => {
+    // Two in the line (one far beyond where a point spell would reach), one off to the side.
+    const sim = arena('ranger', foe(-20, 0.3), foe(-16.5, -0.4), foe(-20, 3));
+    learn(sim, 1);
+    const ev = run(sim, ticks(0.5), [{ t: 'cast', unit: 1, slot: 0, x: 20, z: 0 }]);
+    const shot = of(ev, 'impact').find((e) => e.ability === 'piercingShot')!;
+    expect(shot.ids).toEqual([2, 3]);
+    expect(Math.hypot(shot.x - unit(sim, 1)!.x, shot.z)).toBeCloseTo(ABILITIES.piercingShot.range, 0);
+    expect(unit(sim, 4)!.hp).toBe(maxHp(unit(sim, 4)!));
+    expect(unit(sim, 2)!.hp).toBeLessThan(maxHp(unit(sim, 2)!) - 70);
+  });
+
+  it('Vault leaps toward the spot (no further than its range) and leaves the Ranger faster', () => {
+    const sim = arena('ranger');
+    learn(sim, 0, 1);
+    const h = unit(sim, 1)!, x0 = h.x, base = moveSpeed(h);
+    run(sim, ticks(0.15), [{ t: 'cast', unit: 1, slot: 1, x: 20, z: 0 }]);
+    expect(moveSpeed(h)).toBeCloseTo(base * (1 + atLevel(ABILITIES.vault.values.haste, 1)));
+    run(sim, ticks(0.4));
+    expect(h.x - x0).toBeGreaterThan(ABILITIES.vault.range - 0.5);
+    expect(h.x - x0).toBeLessThan(ABILITIES.vault.range + 0.5);
+  });
+
+  it('Quickdraw shortens the time between attacks', () => {
+    const count = (lvl: number) => {
+      const sim = arena('ranger', { kind: 'golem', team: 2, x: -21, z: 0 });
+      learn(sim, 0, 0, lvl);
+      return of(run(sim, ticks(10), [{ t: 'attack', unit: 1, target: 2 }]), 'launch').length;
+    };
+    expect(count(4)).toBeGreaterThan(count(0) * 1.15);
+  });
+
+  it('Deadeye reaches far, never misses, and is spoiled by an order during the aim', () => {
+    // A golem 13 units off, beyond the Ranger's own sight: a scout gives the side a look.
+    const scene = () => createSim({ seed: 3, map: field, players: [{ id: 0, team: 0, hero: 'ranger' }], units: [{ kind: 'golem', team: 2, x: -12, z: 0 }, { kind: 'footman', team: 0, x: -14, z: 0, orders: [{ t: 'hold' }] }] });
+    const spot = scene();
+    learn(spot, 0, 0, 0, 1);
+    let ev = run(spot, ticks(1.3), [{ t: 'cast', unit: 1, slot: 3, target: 2 }]);
+    expect(of(ev, 'impact').some((e) => e.ability === 'deadeye')).toBe(true);
+    expect(unit(spot, 2)!.hp).toBe(unitDef('golem').hp - atLevel(ABILITIES.deadeye.values.damage, 1));
+
+    // Moving away mid-aim: nothing fires, nothing is spent.
+    const s2 = scene();
+    learn(s2, 0, 0, 0, 1);
+    run(s2, ticks(0.5), [{ t: 'cast', unit: 1, slot: 3, target: 2 }]);
+    ev = run(s2, ticks(1.5), [{ t: 'move', unit: 1, x: -25, z: 5 }]);
+    expect(of(ev, 'impact').some((e) => e.ability === 'deadeye')).toBe(false);
+    expect(player(s2).abilities[3]!.cd).toBe(0);
   });
 });

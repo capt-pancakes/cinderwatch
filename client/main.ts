@@ -375,7 +375,13 @@ function frame(now: number): void {
       const foe = cam.mx >= 0 ? world.unitAt(cam.mx, cam.my, cur.units, (u) => u.team !== hero.team && unitDef(u.kind).category !== 'structure') : undefined;
       world.aim = { x: hero.x, z: hero.z, range: def.range + unitDef(hero.kind).radius, ok: !!foe, ...(foe ? { at: { x: foe.x, z: foe.z } } : at ? { at } : {}) };
     } else {
-      world.aim = { x: hero.x, z: hero.z, range: def.range, ok: true, ...(def.radius ? { radius: def.radius } : {}), ...(at ? { at } : {}) };
+      // Direction abilities reach toward the cursor, no further than their range.
+      let spot = at;
+      if (at && def.direction) {
+        const d = Math.hypot(at.x - hero.x, at.z - hero.z), k = d > def.range ? def.range / d : 1;
+        spot = { x: hero.x + (at.x - hero.x) * k, z: hero.z + (at.z - hero.z) * k };
+      }
+      world.aim = { x: hero.x, z: hero.z, range: def.range, ok: true, ...(def.radius ? { radius: def.radius } : {}), ...(def.line ? { line: true } : {}), ...(spot ? { at: spot } : {}) };
     }
   } else if (aiming >= 0) aiming = -1;
   const mine = cur.units.find((u) => u.id === cur.players[0]?.hero);

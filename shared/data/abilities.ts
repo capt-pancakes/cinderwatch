@@ -21,8 +21,15 @@ export interface AbilityDef {
   ult?: boolean;
   /** How far away a target or point may be (centre to edge for units, centre to point for points). */
   range: number;
-  /** Area of effect, for indicators. */
+  /** Area of effect, for indicators. For a `line`, its half-width. */
   radius?: number;
+  /**
+   * Aimed in a direction: it goes off at once wherever the click, reaching up
+   * to `range` toward it (the caster doesn't walk into range first).
+   */
+  direction?: boolean;
+  /** Drawn as a line from the caster rather than a circle at the point. */
+  line?: boolean;
   /** Seconds from starting the cast to the effect. Another order in this time cancels it, free. */
   castPoint: number;
   cooldown: readonly number[];
@@ -85,6 +92,32 @@ export const ABILITIES = {
     values: { damage: [220, 330, 440], delay: [1.2, 1.2, 1.2], knock: [2.5, 3, 3.5] },
     text: 'After {delay} s, fire falls on the spot for {damage} damage, hurling enemies outward.',
   },
+
+  // ---------------------------------------------------------------- Ranger
+  piercingShot: {
+    name: 'Piercing Shot', targeting: 'point', direction: true, line: true, range: 10, radius: 0.7, castPoint: 0.3,
+    cooldown: [12, 11, 10, 9], mana: [80, 90, 100, 110],
+    values: { damage: [75, 115, 155, 195] },
+    text: 'Looses an arrow that flies {range} units, hitting every enemy in its path for {damage} damage.',
+  },
+  vault: {
+    name: 'Vault', targeting: 'point', direction: true, range: 5, castPoint: 0.05,
+    cooldown: [16, 14, 12, 10], mana: [50, 50, 50, 50],
+    values: { haste: [0.25, 0.3, 0.35, 0.4], hasteTime: [2.5, 2.5, 2.5, 2.5] },
+    text: 'Leaps up to 5 units, then runs {haste} faster for {hasteTime} s.',
+  },
+  quickdraw: {
+    name: 'Quickdraw', targeting: 'passive', range: 0, castPoint: 0,
+    cooldown: [0, 0, 0, 0], mana: [0, 0, 0, 0],
+    values: { attackSpeed: [0.08, 0.14, 0.2, 0.26] },
+    text: 'Attacks {attackSpeed} faster.',
+  },
+  deadeye: {
+    name: 'Deadeye', targeting: 'unit', ult: true, range: 14, castPoint: 1.0,
+    cooldown: [70, 60, 50], mana: [150, 200, 250],
+    values: { damage: [250, 350, 450] },
+    text: 'Takes careful aim, then fires a shot that never misses, for {damage} damage. Moving or being stunned while aiming spoils it.',
+  },
 } as const satisfies Record<string, AbilityDef>;
 
 export type AbilityKey = keyof typeof ABILITIES;
@@ -106,9 +139,10 @@ export const maxAbilityLevel = (def: AbilityDef): number => def.cooldown.length;
 export function abilityText(key: string, level: number): string {
   const def = abilityDef(key);
   return def.text.replace(/\{(\w+)\}/g, (_, k: string) => {
+    if (k === 'range') return String(def.range);
     const v = def.values[k];
     if (!v) return `{${k}}`;
     const n = atLevel(v, Math.max(1, level));
-    return k === 'slow' ? `${Math.round(n * 100)}%` : String(n);
+    return k === 'slow' || k === 'haste' || k === 'attackSpeed' ? `${Math.round(n * 100)}%` : String(n);
   });
 }

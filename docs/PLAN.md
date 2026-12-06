@@ -392,6 +392,28 @@ Part 3, the match summary, is done:
 - When a core falls, the VICTORY or DEFEAT banner holds for 2.5 s. Then a summary shows the match time and a line per hero, your side first: level, kills and deaths, last hits, hero damage, building damage, net worth (gold plus items) and items. The best in each column is highlighted. "Keep looking" closes it; "Play again" starts over.
 - The backend counts each player's damage to enemy heroes and structures (`PlayerState.heroDamage`, `buildingDamage`), from all of its units, summons included.
 
+Part 4, a third hero, is done:
+- **The Ranger:** a ranged hero (range 5, 38 damage), quick on its feet.
+  - **Q Piercing Shot:** an arrow that flies 10 units in the direction of the click, hitting every enemy in its path.
+  - **W Vault:** a leap of up to 5 units, then 25–40% more move speed for 2.5 s.
+  - **E Quickdraw:** passive, 8–26% faster attacks.
+  - **R Deadeye:** a 1 s aim, then a shot up to 14 units away that can't miss, for 250 / 350 / 450. Any order or stun while aiming spoils it, for free.
+- **New ability kinds:**
+  - `direction` abilities go off at once wherever you click, reaching up to their range, instead of walking into range first.
+  - `line` abilities show a strip of dots from the hero instead of a circle.
+  - New buffs: `dash` (a leap; no acting meanwhile), `haste` (move speed) and `quickdraw` (attack speed).
+- **Bots:**
+  - They aim Piercing Shot at heroes (leading them) or down a line of three or more creeps.
+  - They Vault away from an enemy hero when escaping.
+  - They save Deadeye for a finish.
+  - They have a build for the Ranger.
+- **Frontend:**
+  - The Ranger is drawn with the archer rig: a bow and a hood, in green.
+  - It draws its bow for its abilities, and a red glint brightens while Deadeye is aimed.
+  - Piercing Shot leaves a streak and sparks on everything it hit. Deadeye is a bright bolt, a flash and a crack.
+  - The hero picker shows all three heroes. In 3v3, each side's three heroes all differ.
+- **Balance (bot vs bot, one lane, 6 seeds each way):** the Ranger beats the Warden (5 wins, 7 draws at 30 minutes). The Stormcaller beats the Ranger (8–2). A first tuning; playtesting will decide.
+
 ### Later: Multiplayer
 - Run `sim/` on a Node server behind a `WebSocketBridge`.
 - Send snapshot diffs.

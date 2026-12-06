@@ -69,6 +69,7 @@ export function castAim(ctx: Ctx, u: Unit, o: CastOrder): { x: number; z: number
     return { x: t.x, z: t.z, inRange: edgeDist(u, t) <= def.range };
   }
   if (def.targeting === 'none') return { x: u.x, z: u.z, inRange: true };
+  if (def.direction) return { x: o.x, z: o.z, inRange: true };
   return { x: o.x, z: o.z, inRange: Math.hypot(o.x - u.x, o.z - u.z) <= def.range + 1e-6 };
 }
 
@@ -211,7 +212,44 @@ const CASTS: Record<keyof typeof ABILITIES, CastFn> = {
   cinderfall(ctx, u, lvl, def, x, z) {
     delay(ctx, u, 'cinderfall', lvl, x, z, v(def, 'delay', lvl));
   },
+
+  piercingShot(ctx, u, lvl, def, x, z) {
+    const d = toward(u, x, z), w = def.radius ?? 0.7;
+    const ex = u.x + d.x * def.range, ez = u.z + d.z * def.range;
+    // Everything whose edge the arrow's path passes within `w` of.
+    const hit = enemiesNear(ctx, u.team, (u.x + ex) / 2, (u.z + ez) / 2, def.range / 2 + w).filter((o) => {
+      const along = (o.x - u.x) * d.x + (o.z - u.z) * d.z;
+      if (along < -0.5 || along > def.range + unitDef(o.kind).radius) return false;
+      return Math.abs((o.x - u.x) * d.z - (o.z - u.z) * d.x) <= w + unitDef(o.kind).radius;
+    });
+    u.facing = Math.atan2(d.x, d.z);
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'piercingShot', x: ex, z: ez, ids: hit.map((o) => o.id) });
+    for (const o of hit) dealDamage(ctx, u, o, v(def, 'damage', lvl), 'magic');
+  },
+
+  vault(ctx, u, lvl, def, x, z) {
+    const d = toward(u, x, z), dist = Math.max(1.5, Math.min(def.range, Math.hypot(x - u.x, z - u.z))), T = 0.25;
+    u.facing = Math.atan2(d.x, d.z);
+    addBuff(ctx, u, { key: 'dash', src: u, duration: T, vx: (d.x * dist) / T, vz: (d.z * dist) / T });
+    addBuff(ctx, u, { key: 'haste', src: u, duration: T + v(def, 'hasteTime', lvl), value: v(def, 'haste', lvl) });
+  },
+
+  quickdraw() {
+    // Passive: see auras().
+  },
+
+  deadeye(ctx, u, lvl, def, _x, _z, t) {
+    if (!t) return;
+    ctx.events.push({ t: 'impact', src: u.id, ability: 'deadeye', x: t.x, z: t.z, ids: [t.id] });
+    dealDamage(ctx, u, t, v(def, 'damage', lvl), 'magic');
+  },
 };
+
+/** The unit direction from `u` toward a point (its facing, if the point is on top of it). */
+function toward(u: Unit, x: number, z: number): { x: number; z: number } {
+  const dx = x - u.x, dz = z - u.z, l = Math.hypot(dx, dz);
+  return l < 1e-3 ? { x: Math.sin(u.facing), z: Math.cos(u.facing) } : { x: dx / l, z: dz / l };
+}
 
 function delay(ctx: Ctx, u: Unit, ability: string, level: number, x: number, z: number, seconds: number): void {
   ctx.state.effects.push({ id: ctx.state.nextId++, ability, src: u.id, owner: u.owner, team: u.team, level, x, z, at: ctx.state.tick + Math.round(seconds * TICK_RATE) });
@@ -265,6 +303,7 @@ export function auras(ctx: Ctx): void {
     const u = findLive(ctx.state, p.hero);
     if (!u) continue;
     p.abilities.forEach((a) => {
+      if (a.key === 'quickdraw' && a.level > 0) addBuff(ctx, u, { key: 'quickdraw', src: u, duration: 0.5, value: v(ABILITIES.quickdraw, 'attackSpeed', a.level) });
       if (a.key !== 'bulwark' || a.level === 0) return;
       const def = ABILITIES.bulwark, armor = v(def, 'armor', a.level), r = def.radius;
       forNear(ctx.index, u.x, u.z, r + 3, (o) => {

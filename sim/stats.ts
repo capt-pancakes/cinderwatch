@@ -34,7 +34,9 @@ export function manaRegen(u: Unit): number {
 export function attackInterval(u: Unit): number {
   const a = unitDef(u.kind).attack;
   if (!a) return Infinity;
-  return Math.max(a.windup + a.backswing, a.interval / (1 + (u.gear?.attackSpeed ?? 0)));
+  let speed = u.gear?.attackSpeed ?? 0;
+  for (const b of u.buffs) if (b.key === 'quickdraw') speed += b.value;
+  return Math.max(a.windup + a.backswing, a.interval / (1 + speed));
 }
 
 /** Abilities' damage multiplier. */
@@ -55,16 +57,19 @@ export function armor(u: Unit): number {
   return a;
 }
 
-/** Movement speed after slows. Only the strongest slow counts. */
+/** Movement speed after slows and hastes. Only the strongest of each counts. */
 export function moveSpeed(u: Unit): number {
-  let slow = 0;
-  for (const b of u.buffs) if (b.key === 'slow') slow = Math.max(slow, b.value);
-  return (unitDef(u.kind).speed + (u.gear?.speed ?? 0)) * (1 - slow);
+  let slow = 0, haste = 0;
+  for (const b of u.buffs) {
+    if (b.key === 'slow') slow = Math.max(slow, b.value);
+    else if (b.key === 'haste') haste = Math.max(haste, b.value);
+  }
+  return (unitDef(u.kind).speed + (u.gear?.speed ?? 0)) * (1 - slow) * (1 + haste);
 }
 
 /** Stunned, or being thrown or charging: it can't act on its own this tick. */
 export function isDisabled(u: Unit): boolean {
-  return u.buffs.some((b) => b.key === 'stun' || b.key === 'knock' || b.key === 'charge');
+  return u.buffs.some((b) => b.key === 'stun' || b.key === 'knock' || b.key === 'charge' || b.key === 'dash');
 }
 
 export const hasBuff = (u: Unit, key: string): boolean => u.buffs.some((b) => b.key === key);

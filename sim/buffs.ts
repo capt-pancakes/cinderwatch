@@ -9,6 +9,9 @@
 //   charge   charging along (vx, vz), hitting enemies on the way; can't act meanwhile
 //   salve    heals `value` health per second (Healing Salve)
 //   clarity  restores `value` mana per second (Clarity Draught)
+//   dash     leaping along (vx, vz) (Vault); can't act meanwhile
+//   haste    moves `value` (a fraction) faster
+//   quickdraw  attacks `value` (a fraction) faster (refreshed while learned)
 //   jotunsFrost  the boss's reward: more damage, armor and regen (RULES.bossReward; see stats.ts)
 
 import { isBlocked } from '../shared/map/grid';
@@ -32,7 +35,7 @@ export interface BuffSpec {
 }
 
 /** Keys where a fresh application replaces the value outright rather than keeping the stronger. */
-const REPLACE = new Set(['shield', 'knock', 'charge']);
+const REPLACE = new Set(['shield', 'knock', 'charge', 'dash']);
 
 /**
  * Put a buff on `u`. A unit has at most one buff of each key: applying one it
@@ -76,7 +79,7 @@ export function updateBuffs(ctx: Ctx): void {
       if (b.key === 'burn') dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * ctx.dt, 'magic', true);
       if (b.key === 'salve') u.hp = Math.min(maxHp(u), u.hp + b.value * ctx.dt);
       if (b.key === 'clarity') u.mana = Math.min(maxMana(u), u.mana + b.value * ctx.dt);
-      if (b.key === 'knock' || b.key === 'charge') {
+      if (b.key === 'knock' || b.key === 'charge' || b.key === 'dash') {
         const nx = u.x + b.vx * ctx.dt, nz = u.z + b.vz * ctx.dt;
         if (isBlocked(grid, nx, nz)) {
           b.until = state.tick; // hit a wall: stop here
