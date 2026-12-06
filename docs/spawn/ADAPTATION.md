@@ -192,7 +192,7 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
   - Auto (the default) buys a 150-gold wave of 5 the moment the chest has it, down a chosen lane or alternating.
   - Manual: 280 for a Bastion's Reinforced wave (5 mobs, +40% health and +20% damage) or a Skirmisher's 7 mobs.
   - A Bastion's mobs are Fortified: +1.7 armor, about 10% less damage taken.
-  - A side with no Commander (one-on-one, practice) keeps the timed waves.
+  - Timed waves come for both sides regardless; a Commander's waves come on top (see the playtest tweaks after S5).
 - **Base lock:** spawning only within 5 units of the base marker (behind the Core), and the server rejects it beyond.
   - That's more than the spec's 6 converted (3.7): heroes, respawns and fresh waves all crowd that spot and push each other about, and 3.7 kept nudging a Commander standing at home out of its own zone.
 - **Vanguard Beacon (Skirmisher):**
@@ -300,6 +300,16 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
   - A 3v3 with every Commander spell landing on the right side.
   - A Skirmisher away from base.
 - **Measured (3v3 normal bots, 6 seeds):** 5 matches finished, in 12–19 minutes, and one ran to 30. Fighters reach level 3–7 by minute 10, a little slow against the spec's pacing (level 8 near the end of a 10–15 minute match). Tune in S7.
+
+### Playtest tweaks after S5
+- **The pool needs a dive.** Heroes spawn, heal and command 9 units behind their Core (was 5), and the pool reaches 4 (was 5). From anywhere in it, no hero can reach a mob hitting the Core, so a defender has to step out to fight, and an attacker has to choose to dive in. Healing while attacking is still allowed; the pool's strength is unchanged. The map grew to 98 so the forest still fills the view behind each base.
+- **Waves no longer depend on the Commander.** Timed waves (5 mobs every 25 s, both lanes, both sides) always come. A Commander's bought waves are extra.
+  - Every third timed wave has a **Cannon** at its tail: 210 health, 1 armor, slow, lobbing 26-damage shells from 4 units, and hard on towers like every lane mob.
+  - Mobs are physically smaller (radius 0.27, drawn about 15% smaller), so a lane full of them reads as a crowd.
+- **No banking one huge swarm.** A lane takes one of a Commander's waves every 9 s. Auto waits for a ready lane (alternating picks whichever is ready); a manual wave on a cooling lane is refused, and the HUD's lane buttons show the countdown.
+- **Commander spells reach further:** Chilling Ground, Mending Rain and Blighted Ground 8 (were 6), Static Lash 6 (was 4.3). Still not global: from the zone they reach just past the Core.
+- **Measured (3v3 normal bots, 6 seeds):** every match finished, in 7.8–14 minutes (was 11–18 on the same seeds), with Fighters at level 4–7 and Commanders at 8–11 at the end. Experience pacing is better, because there are more mobs.
+- **For S7:** the Skirmisher, Vanguard and Stormcaller side won all 12 of these matches, on either side of the map, against Bastion, Warden and Ranger. That's a team-makeup imbalance to tune.
 
 ## 7. Risks to watch
 

@@ -62,6 +62,18 @@ function soulBolt(s: Stage, a: Shot, dt: number): void {
   }
 }
 
+/** A cannon's shell: a dark iron ball, glowing at its fuse, trailing smoke. */
+function shell(s: Stage, a: Shot, dt: number): void {
+  const fx = s.fx;
+  fx.glow(a.x, a.y, a.z, { size: 0.26, color: [0.25, 0.22, 0.2], alpha: 1 });
+  fx.glow(a.x, a.y + 0.08, a.z, { size: 0.12, color: [3.6, 1.6, 0.4], alpha: 0.9 });
+  a.ember += dt * 30;
+  while (a.ember > 1) {
+    a.ember -= 1;
+    fx.mote(a.x, a.y, a.z, { vel: [fx.rr(-0.2, 0.2), fx.rr(0.1, 0.5), fx.rr(-0.2, 0.2)], life: fx.rr(0.4, 0.8), size: 0.12, color: [0.35, 0.33, 0.32], drag: 2, rise: 0.3 });
+  }
+}
+
 const ARROW: ShotLook = {
   height: 1.1, light: 16, color: 0xff9040,
   launch: (s, p) => s.fx.sound('bow', p.x, p.z, 0.5, s.fx.rnd()),
@@ -71,6 +83,11 @@ const ARROW: ShotLook = {
 /** By the kind of unit that fired; anything else shoots arrows. */
 const SHOTS: Record<string, ShotLook> = {
   tower: { ...ARROW, height: 4.2, light: 28, draw: flamingArrow(1.6) },
+  cannon: {
+    height: 1.2, light: 10, color: 0xff8030,
+    launch: (s, p) => s.fx.sound('cannon', p.x, p.z, 0.35, s.fx.rnd()),
+    draw: shell,
+  },
   gravecaller: {
     height: 1.9, light: 16, reapLight: 30, color: 0x70ff90,
     launch: (s, p) => s.fx.sound('zap', p.x, p.z, p.reap ? 0.6 : 0.25, s.fx.rnd()),

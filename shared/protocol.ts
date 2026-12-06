@@ -181,9 +181,10 @@ export interface PlayerState {
   bot: BotLevel | null;
   /**
    * Commanders: auto-spawn on or off, and its lane (-1: alternate, starting
-   * with `nextLane`); the tick the beacon is ready again. Absent for Fighters.
+   * with `nextLane`); the tick the beacon is ready again; for each lane, the
+   * tick it can take another of this Commander's waves. Absent for Fighters.
    */
-  command?: { auto: boolean; lane: number; nextLane: number; beaconAt: number };
+  command?: { auto: boolean; lane: number; nextLane: number; beaconAt: number; laneAt: number[] };
 }
 
 /** What the frontend sees after each tick. */

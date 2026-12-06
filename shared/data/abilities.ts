@@ -172,13 +172,13 @@ export const ABILITIES = {
 
   // ---------------------------------------------------------------- Commanders (spec 11.4, converted)
   chillingGround: {
-    name: 'Chilling Ground', targeting: 'point', range: 6, radius: 2.5, castPoint: 0.25,
+    name: 'Chilling Ground', targeting: 'point', range: 8, radius: 2.5, castPoint: 0.25,
     cooldown: [12, 9, 6], mana: [45, 45, 45],
     values: { slow: [0.35, 0.35, 0.35], duration: [3, 3, 3] },
     text: 'Frost spreads over the ground: enemies there are slowed by {slow} for {duration} s.',
   },
   mendingRain: {
-    name: 'Mending Rain', targeting: 'point', range: 6, radius: 2.5, castPoint: 0.25,
+    name: 'Mending Rain', targeting: 'point', range: 8, radius: 2.5, castPoint: 0.25,
     cooldown: [16, 13, 10], mana: [55, 55, 55],
     values: { heal: [16, 16, 16], duration: [5, 5, 5] },
     text: 'A healing rain: allies there, heroes and mobs, heal {heal} health a second for {duration} s.',
@@ -190,13 +190,13 @@ export const ABILITIES = {
     text: 'Every mob it sends has {armor} more armor (about a tenth less damage taken).',
   },
   staticLash: {
-    name: 'Static Lash', targeting: 'unit', range: 4.3, castPoint: 0.2,
+    name: 'Static Lash', targeting: 'unit', range: 6, castPoint: 0.2,
     cooldown: [8, 6, 4], mana: [35, 35, 35],
     values: { damage: [45, 45, 45], attackSlow: [0.25, 0.25, 0.25], duration: [2.5, 2.5, 2.5] },
     text: 'A bolt for {damage} damage that slows its target\'s attacks by {attackSlow} for {duration} s.',
   },
   blightedGround: {
-    name: 'Blighted Ground', targeting: 'point', range: 6, radius: 2.2, castPoint: 0.25,
+    name: 'Blighted Ground', targeting: 'point', range: 8, radius: 2.2, castPoint: 0.25,
     cooldown: [15, 12, 9], mana: [50, 50, 50],
     values: { dps: [16, 16, 16], duration: [5, 5, 5] },
     text: 'Poisons enemies there for {dps} damage a second for {duration} s. Casting again refreshes it; it does not stack.',

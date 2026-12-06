@@ -22,7 +22,7 @@ export { commanderOf, isCommanderKind, killIncome, toChest };
 export function startCommand(p: PlayerState): void {
   if (!isCommanderKind(p.heroKind)) return;
   p.gold = C.startGold;
-  p.command = { auto: true, lane: -1, nextLane: 0, beaconAt: 0 };
+  p.command = { auto: true, lane: -1, nextLane: 0, beaconAt: 0, laneAt: [] };
 }
 
 /** Whether the Commander stands in its side's base zone (and is alive). */
@@ -51,13 +51,23 @@ export function spawnProblem(state: State, p: PlayerState, cost: number): string
   return null;
 }
 
-/** The lane an auto wave goes down: the chosen one, or the next in turn. */
+/** Whether `lane` can take another of this Commander's waves yet (see RULES.commander.laneCooldown). */
+export const laneReady = (state: State, p: PlayerState, lane: number): boolean => state.tick >= (p.command?.laneAt[lane] ?? 0);
+
+/** Seconds until `lane` can take another of this Commander's waves (0: now). */
+export const laneWait = (state: State, p: PlayerState, lane: number): number => Math.max(0, Math.ceil(((p.command?.laneAt[lane] ?? 0) - state.tick) / TICK_RATE));
+
+/** The lane an auto wave goes down: the chosen one, or the next in turn that is ready; -1 if it must wait. */
 function autoLane(state: State, p: PlayerState): number {
-  const c = p.command!, lanes = state.map.lanes.length;
-  if (c.lane >= 0 && c.lane < lanes) return c.lane;
-  const l = c.nextLane % Math.max(1, lanes);
-  c.nextLane = (l + 1) % Math.max(1, lanes);
-  return l;
+  const c = p.command!, lanes = Math.max(1, state.map.lanes.length);
+  if (c.lane >= 0 && c.lane < state.map.lanes.length) return laneReady(state, p, c.lane) ? c.lane : -1;
+  for (let k = 0; k < lanes; k++) {
+    const l = (c.nextLane + k) % lanes;
+    if (!laneReady(state, p, l)) continue;
+    c.nextLane = (l + 1) % lanes;
+    return l;
+  }
+  return -1;
 }
 
 /** What this Commander's waves are like: Bastion's mobs are Fortified. */
@@ -71,6 +81,7 @@ function waveExtra(p: PlayerState, manual: boolean): { count: number; extra: Col
 
 function send(ctx: Ctx, p: PlayerState, lane: number, kind: 'auto' | 'manual', cost: number): void {
   p.gold -= cost;
+  p.command!.laneAt[lane] = ctx.state.tick + Math.round(C.laneCooldown * TICK_RATE);
   const { count, extra } = waveExtra(p, kind === 'manual');
   sendColumn(ctx, p.team, lane, count, extra);
   const home = ctx.state.map.spawns[p.team]!;
@@ -82,7 +93,8 @@ export function autoSpawn(ctx: Ctx): void {
   for (const p of ctx.state.players) {
     if (!p.command?.auto) continue;
     if (spawnProblem(ctx.state, p, C.autoCost)) continue;
-    send(ctx, p, autoLane(ctx.state, p), 'auto', C.autoCost);
+    const lane = autoLane(ctx.state, p);
+    if (lane >= 0) send(ctx, p, lane, 'auto', C.autoCost);
   }
 }
 
@@ -99,6 +111,7 @@ export function manualWave(ctx: Ctx, p: PlayerState, lane: number): string | nul
   if (lane < 0 || lane >= ctx.state.map.lanes.length) return 'no such lane';
   const why = spawnProblem(ctx.state, p, C.manualCost);
   if (why) return why;
+  if (!laneReady(ctx.state, p, lane)) return `that lane takes another wave in ${laneWait(ctx.state, p, lane)} s`;
   send(ctx, p, lane, 'manual', C.manualCost);
   return null;
 }

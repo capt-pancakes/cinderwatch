@@ -121,6 +121,24 @@ describe('S2 unit: structures fall in order', () => {
     }
   });
 
+  it("puts the healing pool behind the core: from inside it no hero can reach a mob hitting the core, so attackers must dive to fight there", () => {
+    const heroes = ['warden', 'stormcaller', 'ranger', 'gravecaller', 'vanguard', 'bastion', 'skirmisher'];
+    const reach = Math.max(...heroes.map((k) => unitDef(k).attack!.range + unitDef(k).radius + unitDef('footman').radius));
+    for (const seed of [1, 2, 3]) {
+      const m = twoLaneMap(seed), home = m.spawns[0]!, core = m.structures.find((st) => st.kind === 'core' && st.team === 0)!;
+      // Where mobs stand to hit the core: in reach of its edge, on the lanes' last stretch.
+      const ring = unitDef('core').radius + unitDef('footman').attack!.range + unitDef('footman').radius;
+      for (let l = 0; l < m.lanes.length; l++) {
+        const pts = lanePts(m, l), from = l === 0 ? pts : [...pts].reverse();
+        const at = from.find((p) => Math.hypot(p[0] - core.x, p[1] - core.z) >= ring)!;
+        const gap = Math.hypot(at[0] - home.x, at[1] - home.z) - RULES.fountainRadius;
+        expect(gap).toBeGreaterThan(reach);
+      }
+      // ...and its front edge stays behind the core's back.
+      expect(home.x + RULES.fountainRadius).toBeLessThan(core.x - unitDef('core').radius);
+    }
+  });
+
   it('only the outer tower can be hurt, then the next, then the last; T2 and T3 have more health', () => {
     const sim = fresh();
     let inv = computeInvulnerable(S(sim));

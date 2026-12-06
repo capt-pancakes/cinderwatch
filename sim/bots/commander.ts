@@ -6,7 +6,7 @@
 
 import { RULES } from '../../shared/data/rules';
 import type { Command, PlayerState } from '../../shared/protocol';
-import { beaconRank } from '../commander';
+import { beaconRank, laneReady } from '../commander';
 import type { BotState } from '../state';
 import { spell } from './spells';
 import { dist, type View } from './view';
@@ -19,7 +19,7 @@ const C = RULES.commander;
 function neediestLane(ctx: Ctx, p: PlayerState): number {
   const lanes = ctx.state.map.lanes.length, need = new Array<number>(lanes).fill(0);
   for (const u of ctx.state.units) {
-    if (u.dead || u.kind !== 'footman') continue;
+    if (u.dead || u.owner !== null || (u.kind !== 'footman' && u.kind !== 'cannon')) continue;
     const o = u.orders.find((x) => x.t === 'lane');
     if (o?.t !== 'lane') continue;
     need[o.lane] = (need[o.lane] ?? 0) + (u.team === p.team ? -1 : 1);
@@ -33,7 +33,7 @@ export function decideCommander(ctx: Ctx, b: BotState, p: PlayerState, v: View |
   const out: Command[] = [];
   // Spells from the base: heal its own, then hit any enemy hero in reach, then a pack of mobs.
   if (v) {
-    const foe = v.foeHeroes.find((f) => dist(f, v.me) <= 6.5);
+    const foe = v.foeHeroes.find((f) => dist(f, v.me) <= 8.5);
     const cast = spell(v, 'support') ?? (foe ? spell(v, 'fight', foe) : null) ?? spell(v, 'push');
     if (cast) return [cast];
   }
@@ -56,7 +56,7 @@ export function decideCommander(ctx: Ctx, b: BotState, p: PlayerState, v: View |
     if (!c.auto || c.lane !== lane) out.push({ t: 'autoSpawn', on: true, lane });
   } else {
     if (c.auto) out.push({ t: 'autoSpawn', on: false, lane: -1 });
-    if (p.gold >= C.manualCost) out.push({ t: 'wave', lane });
+    if (p.gold >= C.manualCost && laneReady(ctx.state, p, lane)) out.push({ t: 'wave', lane });
   }
   // The beacon, whenever it is ready (and leaves the chest enough for the next wave on normal).
   if (beaconRank(p.level) > 0 && ctx.state.tick >= c.beaconAt && p.gold >= C.beacon.cost) out.push({ t: 'beacon' });

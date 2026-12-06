@@ -4,8 +4,10 @@ export const RULES = {
   /** Seconds before the first creep wave, then between waves (spec 11.1's 25 s cadence, until Commanders buy the waves). */
   firstWave: 3,
   waveInterval: 25,
-  /** Each wave, in spawn order: five mobs (spec 11.4). */
+  /** Each wave, in spawn order: five mobs (spec 11.4). Timed waves come for every side, Commander or not; a Commander's waves come on top. */
   wave: ['footman', 'footman', 'footman', 'footman', 'footman'],
+  /** Every `cannonEvery`th timed wave brings a cannon at its tail. */
+  cannonEvery: 3,
   /**
    * Lane mobs hit structures this many times harder. Spec 11.1's simulation
    * (a five-mob wave leaves a fresh outer tower at about 58%; waves every 25 s
@@ -73,11 +75,11 @@ export const RULES = {
   /** Ultimates can be learned at these hero levels, one level each. */
   ultLevels: [6, 9, 12],
   /**
-   * Units this close to their side's spawn (the pool: behind the core on the
-   * two-lane map, so attackers at the core's front aren't fighting in it) heal
-   * this fraction of max health per second.
+   * Units this close to their side's spawn (the pool: well behind the core on
+   * the two-lane map, out of reach of the core's front, so attackers must
+   * dive to fight in it) heal this fraction of max health per second.
    */
-  fountainRadius: 5,
+  fountainRadius: 4,
   fountainHeal: 0.06,
   /** The shop: heroes this close to their base can buy and sell (and the dead can, anywhere). */
   shopRadius: 10,
@@ -103,6 +105,8 @@ export const RULES = {
     autoCost: 150,
     manualCost: 280,
     waveSize: 5,
+    /** After a Commander wave goes down a lane, that lane takes no other Commander wave for this long (seconds): no banking for one huge swarm. */
+    laneCooldown: 9,
     baseRadius: 5,
     /** Bastion's Reinforced Wave: five mobs, stronger. Its mobs are also Fortified (armor that takes about 10% off). */
     reinforced: { hp: 1.4, damage: 1.2 },

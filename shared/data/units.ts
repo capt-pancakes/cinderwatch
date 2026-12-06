@@ -161,8 +161,18 @@ export const UNITS = {
    */
   footman: {
     name: 'Footman', category: 'creep',
-    hp: 78, regen: 0, armor: 0, speed: 2.2, turnRate: 8, radius: 0.32, acquireRange: 5, bounty: 22, xp: 30,
+    hp: 78, regen: 0, armor: 0, speed: 2.2, turnRate: 8, radius: 0.27, acquireRange: 5, bounty: 22, xp: 30,
     attack: { damage: 11.7, kind: 'physical', range: 0.5, windup: 0.4, backswing: 0.4, interval: 1.0 },
+  },
+  /**
+   * The cannon: every third timed wave brings one at its tail. Slow and
+   * tough, it lobs shells from behind its wave, hard on towers (like every
+   * lane mob, more so against structures).
+   */
+  cannon: {
+    name: 'Cannon', category: 'creep',
+    hp: 210, regen: 0, armor: 1, speed: 1.9, turnRate: 6, radius: 0.42, acquireRange: 5, bounty: 40, xp: 50,
+    attack: { damage: 26, kind: 'physical', range: 4, windup: 0.5, backswing: 0.5, interval: 2.0, projectileSpeed: 9 },
   },
   /** Summoned by Call the Guard. Worth little: killing summons shouldn't pay like a wave. */
   guard: {

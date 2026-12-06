@@ -204,13 +204,72 @@ describe('S3 unit: spending', () => {
   });
 });
 
-describe('S3 integration', () => {
-  it('five minutes, nobody acting: the chest is exactly the hand count', () => {
+describe('S3 tweaks: timed waves for everyone, cannons, the lane cooldown', () => {
+  it('timed waves come for both sides even with Commanders; every third brings a cannon at its tail', () => {
     const sim = duel();
-    run(sim, 300);
-    sim.step();
-    expect(P(sim).gold).toBe(C.startGold + 300 * (C.income + C.perTower * 6));
-    expect(P(sim, 1).gold).toBe(C.startGold + 300 * (C.income + C.perTower * 6));
+    const count = (kind: string) => S(sim).units.filter((u) => u.kind === kind && u.team === 0).length;
+    run(sim, RULES.firstWave + 0.1);
+    expect(count('footman')).toBe(RULES.wave.length * map.lanes.length);
+    expect(count('cannon')).toBe(0);
+    const spawned: string[][] = [];
+    for (let w = 1; w < 6; w++) {
+      const seen = new Set(S(sim).units.map((u) => u.id));
+      run(sim, RULES.waveInterval);
+      spawned.push(S(sim).units.filter((u) => !seen.has(u.id) && u.team === 0 && u.owner === null).map((u) => u.kind));
+    }
+    // Waves 2..6: the third and sixth (indices 1 and 4 here) carry one cannon a lane.
+    spawned.forEach((kinds, i) => expect(kinds.filter((k) => k === 'cannon')).toHaveLength(i === 1 || i === 4 ? map.lanes.length : 0));
+  });
+
+  it('a lane takes one Commander wave every laneCooldown seconds; the other lane is free meanwhile', () => {
+    const sim = duel();
+    P(sim).gold = 100_000;
+    const waves = (ev: SimEvent[]) => ev.filter((e) => e.t === 'wave').length;
+    expect(waves(send(sim, { t: 'wave', lane: 0 }))).toBe(1);
+    const ev = send(sim, { t: 'wave', lane: 0 });
+    expect(waves(ev)).toBe(0);
+    expect(rejected(ev).some((r) => r.startsWith('that lane takes another wave in'))).toBe(true);
+    expect(waves(send(sim, { t: 'wave', lane: 1 }))).toBe(1);
+    run(sim, C.laneCooldown - 0.2);
+    expect(waves(send(sim, { t: 'wave', lane: 0 }))).toBe(0);
+    run(sim, 0.3);
+    expect(waves(send(sim, { t: 'wave', lane: 0 }))).toBe(1);
+  });
+
+  it('banked gold cannot become one swarm: on auto, a rich chest sends at most one wave a lane per cooldown', () => {
+    const sim = duel('bastion', 'skirmisher', true);
+    P(sim).gold = 100_000;
+    const ev = run(sim, 3 * C.laneCooldown);
+    const mine = ev.filter((e) => e.t === 'wave' && e.player === 0);
+    expect(mine).toHaveLength(3 * map.lanes.length);
+    expect(new Set(mine.map((e) => (e.t === 'wave' ? e.lane : -1)))).toEqual(new Set([0, 1]));
+  });
+});
+
+describe('S3 integration', () => {
+  it('five minutes, nobody acting: the chest is exactly the hand count (income, and its share of what the timed waves kill)', () => {
+    const sim = duel();
+    // The timed waves fight on their own; tally what their kills pay each side, from the death events.
+    const share = [0, 0];
+    for (let i = 0; i <= 300 * TICK_RATE; i++) {
+      const before = new Map(S(sim).units.map((u) => [u.id, { kind: u.kind, team: u.team, owner: u.owner }]));
+      for (const e of sim.step().events) {
+        if (e.t !== 'death' || e.killer === undefined) continue;
+        const dead = before.get(e.id)!, killer = before.get(e.killer);
+        if (!killer || killer.team === dead.team || (killer.team !== 0 && killer.team !== 1)) continue;
+        const cat = unitDef(dead.kind).category;
+        if (cat === 'creep') share[killer.team]! += C.killGold.mob;
+        else if (cat === 'hero') share[killer.team]! += unitDef(dead.kind).hero?.role === 'commander' ? C.killGold.commander : C.killGold.fighter;
+        // A Commander's own last hits pay its bounty into the chest too.
+        if (killer.owner !== null && P(sim, killer.owner).command) share[killer.team]! += e.bounty ?? 0;
+      }
+    }
+    // (No tower falls in five idle minutes, so every one paid every second.)
+    expect(towers(sim, 0)).toHaveLength(6);
+    expect(towers(sim, 1)).toHaveLength(6);
+    expect(share[0]).toBeGreaterThan(0);
+    expect(P(sim).gold).toBe(C.startGold + 300 * (C.income + C.perTower * 6) + share[0]!);
+    expect(P(sim, 1).gold).toBe(C.startGold + 300 * (C.income + C.perTower * 6) + share[1]!);
   });
 
   it('leave the base, try, return, try: only the in-base orders spawn, with nothing slipping through on the way', () => {
@@ -223,6 +282,7 @@ describe('S3 integration', () => {
     let outFor = 0;
     for (let i = 0; i < 12 * TICK_RATE; i++) {
       const inside = Math.hypot(h.x - home.x, h.z - home.z) <= C.baseRadius;
+      P(sim).command!.laneAt = []; // (the lane cooldown is tested on its own)
       const ev = sim.step([{ player: 0, cmd: { t: 'wave', lane: 0 } }]).events;
       const ok = ev.some((e) => e.t === 'wave');
       // An order is judged where the Commander stood when it arrived (before this tick's step).

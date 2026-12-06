@@ -46,8 +46,9 @@ const WARDEN: UnitLook = {
   gear: (I) => ({ scale: 1.22, weapon: I.sword, wScale: 1.3, shield: I.shieldR, helm: true, plate: true }),
   tint: [1.08, 1, 0.9],
 };
+// Lane mobs are a size smaller than the default rig, so a lane full of them reads as a crowd, not a wall.
 const FOOTMAN: UnitLook = {
-  gear: (I, team) => (team === 0 ? { weapon: I.blade, shield: I.shieldH } : { weapon: I.sword }),
+  gear: (I, team) => (team === 0 ? { scale: 0.76, weapon: I.blade, shield: I.shieldH } : { scale: 0.76, weapon: I.sword }),
   tint: null,
 };
 
@@ -89,6 +90,12 @@ export const UNIT_LOOKS: Record<string, UnitLook> = {
   },
   // Lane creeps.
   footman: FOOTMAN,
+  // The cannon: a squat, heavily armoured gunner at a wave's tail, lobbing shells over it.
+  cannon: {
+    gear: (I) => ({ scale: 1.12, weapon: I.warhammer, wScale: 0.9, shield: I.towerShield, helm: true, plate: true, heavy: true }),
+    tint: (team) => (team === 0 ? [1.25, 0.95, 0.6] : [1.1, 0.75, 0.6]),
+    top: 1.75,
+  },
   guard: {
     gear: (I) => ({ scale: 0.95, weapon: I.blade, shield: I.shieldR, helm: true }),
     tint: [1.2, 1.08, 0.82],

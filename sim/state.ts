@@ -36,7 +36,7 @@ export interface State {
   viewer?: Team;
 }
 
-export const STATE_VERSION = 8;
+export const STATE_VERSION = 9;
 
 /** What a bot remembers between decisions. */
 export interface BotState {

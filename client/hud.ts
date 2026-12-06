@@ -112,9 +112,10 @@ export class Hud {
     ui.lane.title = 'Where auto waves go';
     const manual = arch === 'bastion' ? `Reinforced wave: ${C.waveSize} mobs, +40% health, +20% damage` : `Big wave: ${C.skirmishWave} mobs`;
     ui.waves.forEach((b, i) => {
-      b.textContent = `${k.waves[i]!.toUpperCase()} ${LANE_NAMES[i]} · ${C.manualCost}`;
-      b.title = manual;
-      b.disabled = !this.inBase || p.gold < C.manualCost;
+      const wait = Math.max(0, Math.ceil(((c.laneAt[i] ?? 0) - tick) / 30));
+      b.textContent = `${k.waves[i]!.toUpperCase()} ${LANE_NAMES[i]} · ${wait > 0 ? `${wait} s` : C.manualCost}`;
+      b.title = `${manual}. A lane takes one of your waves every ${C.laneCooldown} s.`;
+      b.disabled = !this.inBase || p.gold < C.manualCost || wait > 0;
     });
     const rank = C.beacon.rankLevels.filter((l) => p.level >= l).length, wait = Math.ceil((c.beaconAt - tick) / 30);
     ui.beacon.style.display = arch === 'skirmisher' ? '' : 'none';

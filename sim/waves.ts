@@ -1,12 +1,11 @@
 // Creep waves, and heroes coming back from the dead.
 
 import { buybackCost, RULES } from '../shared/data/rules';
-import { unitDef } from '../shared/data/units';
+import { unitDef, type UnitKind } from '../shared/data/units';
 import { NEUTRAL, TICK_RATE, type PlayerId, type PlayerState, type Team } from '../shared/protocol';
 import { rngRange } from '../shared/rng';
 import { refreshGear } from './items';
 import { addBuff } from './buffs';
-import { commanderOf } from './roles';
 import type { Unit } from './state';
 import { spawnUnit } from './units';
 import type { Ctx } from './world';
@@ -18,19 +17,20 @@ export const isWaveTick = (tick: number): boolean => tick >= FIRST && (tick - FI
 /** The tick of the next wave at or after `tick`. */
 export const nextWaveTick = (tick: number): number => (tick <= FIRST ? FIRST : FIRST + Math.ceil((tick - FIRST) / EVERY) * EVERY);
 
+/** Whether the timed wave at `tick` is one that brings a cannon (every `cannonEvery`th, starting with the third). */
+export const isCannonWave = (tick: number): boolean => (tick - FIRST) / EVERY % RULES.cannonEvery === RULES.cannonEvery - 1;
+
 /**
- * Timed waves: every `waveInterval`, five mobs down every lane, for each side
- * that has no Commander (one-on-one and practice). A side with a Commander
- * gets the waves it buys (see commander.ts).
+ * Timed waves: every `waveInterval`, five mobs down every lane for both sides,
+ * every third with a cannon at its tail. They come whether or not a side has
+ * a Commander; a Commander's own waves (commander.ts) come on top.
  */
 export function spawnWaves(ctx: Ctx): void {
   const { state } = ctx;
   if (!isWaveTick(state.tick)) return;
+  const cannon = isCannonWave(state.tick);
   state.map.lanes.forEach((_, li) => {
-    for (const team of [0, 1] as Team[]) {
-      if (commanderOf(state, team)) continue;
-      sendColumn(ctx, team, li, RULES.wave.length);
-    }
+    for (const team of [0, 1] as Team[]) sendColumn(ctx, team, li, RULES.wave.length, cannon ? { tail: ['cannon'] } : {});
   });
 }
 
@@ -42,6 +42,8 @@ export interface ColumnExtra {
   by?: PlayerId;
   /** Start here (a beacon), not at the base: join the lane at its nearest waypoint. */
   at?: { x: number; z: number };
+  /** Other kinds at the back of the column, after the footmen (a cannon). */
+  tail?: readonly UnitKind[];
 }
 
 /** Send `count` mobs down lane `li` for `team`, forming up in a column. */
@@ -65,10 +67,11 @@ export function sendColumn(ctx: Ctx, team: Team, li: number, count: number, extr
   const back = Math.max(0, Math.min(n - 1, i0 - dir));
   const bx = pts[2 * back]! - s.x, bz = pts[2 * back + 1]! - s.z, bl = Math.hypot(bx, bz) || 1;
   const out: Unit[] = [];
-  for (let k = 0; k < count; k++) {
+  const kinds: UnitKind[] = [...new Array<UnitKind>(count).fill('footman'), ...(extra.tail ?? [])];
+  for (let k = 0; k < kinds.length; k++) {
     const off = rngRange(state.rng, -0.9, 0.9);
     const u = spawnUnit(state, {
-      kind: 'footman',
+      kind: kinds[k]!,
       team,
       x: s.x + (bx / bl) * k * 0.9,
       z: s.z + (bz / bl) * k * 0.9,

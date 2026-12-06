@@ -63,7 +63,9 @@ describe('S5 unit: the numbers are the spec\'s (converted: distance x0.62, healt
     }
     expect(ABILITIES.shoulderCharge.range).toBeCloseTo(4.5 * D, 1);
     expect(ABILITIES.piercingShot.range).toBeCloseTo(9.5 * D, 1);
-    expect(ABILITIES.staticLash.range).toBeCloseTo(7 * D, 1);
+    // The Commanders' spells reach further than the spec's (6 and 8, not 4.3 and 3.7..): they cast from the base, behind the core.
+    expect(ABILITIES.staticLash.range).toBe(6);
+    for (const k of ['chillingGround', 'mendingRain', 'blightedGround'] as const) expect(ABILITIES[k].range).toBe(8);
     expect(ABILITIES.chillingGround.radius).toBeCloseTo(4 * D, 1);
     expect(ABILITIES.blightedGround.radius).toBeCloseTo(3.5 * D, 1);
   });
