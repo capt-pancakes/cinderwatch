@@ -182,3 +182,31 @@ export interface Projectile {
   /** A reaping shot (Reap): the ability level. */
   reap?: number;
 }
+
+/** Who did something (damage, a buff): a unit, or what is left of one (its id and player) once it has gone. */
+export interface Attacker {
+  id: EntityId;
+  owner: PlayerId | null;
+}
+
+// Lookups live here, at the bottom of the import graph, so any module can find
+// a unit without importing units.ts (and what units.ts imports).
+
+/** Binary search: units are kept sorted by id. */
+export function findUnit(state: State, id: EntityId): Unit | undefined {
+  const us = state.units;
+  let lo = 0, hi = us.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1, u = us[mid]!;
+    if (u.id === id) return u;
+    if (u.id < id) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return undefined;
+}
+
+/** A live unit with this id, or undefined. */
+export function findLive(state: State, id: EntityId): Unit | undefined {
+  const u = findUnit(state, id);
+  return u && !u.dead ? u : undefined;
+}

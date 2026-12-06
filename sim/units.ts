@@ -1,15 +1,20 @@
 // Creating, finding, damaging and removing units.
 
 import { BOSS, bossSlain } from './boss';
+import { DAMAGE_BUFFS } from './buffs';
 import { levelForXp, RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
 import type { DamageKind, EntityId, PlayerId, PlayerState, SimEvent, Team, UnitTeam } from '../shared/protocol';
 import { NEUTRAL, TICK_RATE } from '../shared/protocol';
 import { forNear } from './spatial';
-import { ATK_NONE, type Order, type State, type Unit } from './state';
+import { ATK_NONE, findLive, findUnit, type Attacker, type Order, type State, type Unit } from './state';
 import { armor, hpRegen, maxHp, maxMana, spellAmp } from './stats';
 import { seen } from './vision';
 import type { Ctx } from './world';
+
+// Still exported from here for callers that look units up through this module.
+export { findLive, findUnit } from './state';
+export type { Attacker } from './state';
 
 export interface UnitSpawn {
   kind: string;
@@ -73,25 +78,6 @@ export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit 
   return u;
 }
 
-/** Binary search: units are kept sorted by id. */
-export function findUnit(state: State, id: EntityId): Unit | undefined {
-  const us = state.units;
-  let lo = 0, hi = us.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1, u = us[mid]!;
-    if (u.id === id) return u;
-    if (u.id < id) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return undefined;
-}
-
-/** A live unit with this id, or undefined. */
-export function findLive(state: State, id: EntityId): Unit | undefined {
-  const u = findUnit(state, id);
-  return u && !u.dead ? u : undefined;
-}
-
 /** Distance between the edges of two units (negative if they overlap). */
 export function edgeDist(a: Unit, b: Unit): number {
   return Math.hypot(a.x - b.x, a.z - b.z) - unitDef(a.kind).radius - unitDef(b.kind).radius;
@@ -120,15 +106,11 @@ export function computeInvulnerable(state: State): Set<EntityId> {
   return out;
 }
 
-export interface Attacker {
-  id: EntityId;
-  owner: PlayerId | null;
-}
-
 /**
- * Damage `dst`. Physical damage is reduced by armor; a shield soaks what it
- * can first. `over`: a tick of damage over time (reported as such, so the
- * frontend doesn't play a blow for it).
+ * Damage `dst`. Physical damage is reduced by armor; then its buffs have their
+ * say, in BUFFS order (a shield soaks what it can, a shroud keeps it alive).
+ * `over`: a tick of damage over time (reported as such, so the frontend
+ * doesn't play a blow for it).
  */
 export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind: DamageKind, over = false): void {
   if (dst.dead || ctx.invulnerable.has(dst.id)) return;
@@ -137,20 +119,12 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
     const caster = findUnit(ctx.state, src.id);
     if (caster?.gear) raw *= spellAmp(caster);
   }
-  let amount = kind === 'physical' ? raw * armorMultiplier(armor(dst)) : raw;
-  let absorbed = 0;
-  const shield = dst.buffs.find((b) => b.key === 'shield');
-  if (shield) {
-    absorbed = Math.min(shield.value, amount);
-    shield.value -= absorbed;
-    amount -= absorbed;
-    if (shield.value <= 1e-9) {
-      dst.buffs.splice(dst.buffs.indexOf(shield), 1);
-      ctx.events.push({ t: 'buff', dst: dst.id, buff: 'shield', on: false });
-    }
+  const hit = { amount: kind === 'physical' ? raw * armorMultiplier(armor(dst)) : raw, absorbed: 0 };
+  for (const [key, def] of DAMAGE_BUFFS) {
+    const b = dst.buffs.find((x) => x.key === key);
+    if (b) def.onDamage!(ctx, dst, b, hit);
   }
-  // Deathly Shroud: nothing takes the shrouded below 1 health.
-  if (dst.hp - amount < 1 && dst.buffs.some((b) => b.key === 'shroud')) amount = Math.max(0, dst.hp - 1);
+  const { amount, absorbed } = hit;
   tally(ctx, src, dst, Math.min(amount, Math.max(0, dst.hp)));
   dst.hp -= amount;
   ctx.events.push({ t: 'hit', src: src.id, dst: dst.id, amount, kind, ...(over ? { over } : {}), ...(absorbed ? { absorbed } : {}) });

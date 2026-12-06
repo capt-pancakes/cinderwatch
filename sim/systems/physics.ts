@@ -4,7 +4,7 @@ import { isBlocked } from '../../shared/map/grid';
 import { unitDef } from '../../shared/data/units';
 import { ATK_NONE, type Unit } from '../state';
 import { buildIndex, forNear } from '../spatial';
-import { attackLanded } from '../abilities';
+import { attackLanded } from '../passives';
 import { dealDamage, findLive } from '../units';
 import type { Ctx } from '../world';
 

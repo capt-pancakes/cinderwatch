@@ -4,6 +4,7 @@
 // Buckets fill in unit order (id order), and queries visit buckets in a fixed
 // order, so results come out the same on every run.
 
+import { unitDef } from '../shared/data/units';
 import type { Unit } from './state';
 
 const CELL = 4;
@@ -36,4 +37,14 @@ export function forNear(idx: SpatialIndex, x: number, z: number, r: number, fn: 
       if (b) for (const u of b) fn(u);
     }
   }
+}
+
+/** Enemies of `team` that spells can hit (not structures), within `r` of a point (to their edge), in id order. */
+export function enemiesNear(idx: SpatialIndex, team: number, x: number, z: number, r: number): Unit[] {
+  const out: Unit[] = [];
+  forNear(idx, x, z, r + 3, (o) => {
+    if (o.dead || o.team === team || unitDef(o.kind).category === 'structure') return;
+    if (Math.hypot(o.x - x, o.z - z) - unitDef(o.kind).radius <= r) out.push(o);
+  });
+  return out.sort((a, b) => a.id - b.id);
 }

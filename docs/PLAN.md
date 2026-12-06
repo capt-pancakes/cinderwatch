@@ -272,6 +272,7 @@ Delivered as planned, with these differences:
 - **Targeting:** none, unit and point. There is no separate "direction" targeting; Charge aims at a point.
 - **Casting:** walk into range, turn, cast point, then mana and cooldown are paid. Any new order before the cast point cancels it for free.
 - **Effects** (`sim/buffs.ts`): stun, slow, burn, shield, aura (bulwark), knockback and charge. Summons are units with an expiry time. Delayed spells live in `state.effects`. Stats from level and buffs come from one place, `sim/stats.ts`.
+  - *Since then:* each buff key is one entry in `BUFFS` (`sim/buffs.ts`): `replace`, `disables`, `stats` (read by `sim/stats.ts`), `onTick`/`onExpire` (run by `sim/systems/buffs.ts`) and `onDamage` (shield, shroud; run by `dealDamage`). A new buff is a new entry. Passive and on-attack ability effects (Bulwark Aura, Quickdraw, Grave Rot, Reap) are entries in `PASSIVES` (`sim/passives.ts`), next to `CASTS` in `sim/abilities.ts`. `sim/` has no import cycles: unit lookups live in `sim/state.ts`, the boss's turn in `sim/systems/boss.ts`, and buff hooks are handed `dealDamage` and stats rather than importing them.
 - **XP and levels 1–12:** XP from enemies dying within 10 units, shared among the heroes there. One skill point per level. Basic abilities have 4 levels, capped by hero level; the ultimate has 3, learnable at 6, 9 and 12. Killing a hero pays more with its level. Respawn time grows with level.
 - **HUD** (`client/hud.ts`): portrait with level, XP, health and mana; ability bar with keys, mana costs, level pips, cooldown sweep and countdown, tooltips, and "+" learn buttons. The bar is clickable, so it works by touch. Range rings and an area preview show while aiming. A hero picker opens at the start.
 - **Debug flags:** `#hero=warden|stormcaller` skips the picker; `#level=N` starts the hero at level N with its points unspent.
@@ -437,8 +438,8 @@ Part 6, a fourth hero, is done:
   - **R Deathly Shroud:** for 3 / 4 / 5 s, nothing can bring the caster or allies within 7 below 1 health.
 - **How it works:**
   - The rot is a `rot` buff whose value is the stack count. `Unit.rotOn` records whom it is on.
-  - `attackLanded()` runs when any attack lands, melee or projectile.
-  - Reap is a `reaping` buff on the caster that the next attack to go out takes (`takeReap`). The projectile carries it (`Projectile.reap`), so a shot already in the air when you press W doesn't count.
+  - `attackLanded()` (`sim/passives.ts`) runs when any attack lands, melee or projectile, and calls the hero's `PASSIVES` hooks (Grave Rot's `onAttackLanded`, then Reap's `onRiderLanded`).
+  - Reap is a `reaping` buff on the caster that the next attack to go out takes (`attackLaunched`, Reap's `onAttackLaunched`). The projectile carries it (`Projectile.reap`), so a shot already in the air when you press W doesn't count.
 - **`ally` targeting:** a new ability kind for spells cast on a friendly unit (yourself included; not on structures). `targetsUnit()` covers both unit kinds. The Gravecaller first had Mend (a heal) and Harvest (health and mana from nearby deaths); playtesting found the heal too weak to invest in, so they became Reap and Grave Rot. No ability uses `ally` targeting now, but it stays for later heroes: ally spells aim at friends, and pressing the key a second time casts on yourself.
 - **Bots:**
   - A "support" step comes before fighting: they Shroud when an ally hero nearby is under 25% with an enemy hero close.

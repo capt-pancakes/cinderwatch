@@ -1,35 +1,40 @@
-// Buffs: timed states on units. Each has a key; this file says what each key does.
+// Buffs: timed states on units. Each key's behaviour is one entry in BUFFS
+// below: whether it stops the unit acting, what it adds to its stats (read by
+// stats.ts), what it does each tick and when it ends (run by systems/buffs.ts),
+// and what it does to damage coming in (run by dealDamage). A new buff is a new
+// entry; nothing else needs to know its key.
 //
 //   stun     can't act
-//   slow     moves `value` (a fraction) slower
-//   burn     takes `value` magic damage per second
-//   shield   soaks up to `value` damage (see dealDamage)
-//   bulwark  `value` more armor (Bulwark Aura, refreshed while in range)
 //   knock    thrown along (vx, vz); can't act meanwhile
 //   charge   charging along (vx, vz), hitting enemies on the way; can't act meanwhile
-//   salve    heals `value` health per second (Healing Salve)
-//   clarity  restores `value` mana per second (Clarity Draught)
 //   dash     leaping along (vx, vz) (Vault); can't act meanwhile
+//   slow     moves `value` (a fraction) slower
 //   haste    moves `value` (a fraction) faster
 //   quickdraw  attacks `value` (a fraction) faster (refreshed while learned)
-//   rot      takes Grave Rot damage: `value` stacks at its ability `level` (see attackLanded)
-//   reaping  the next attack reaps (Reap; see takeReap)
-//   shroud   can't be brought below 1 health (Deathly Shroud; see dealDamage)
-//   jotunsFrost  the boss's reward: more damage, armor and regen (RULES.bossReward; see stats.ts)
+//   jotunsFrost  the boss's reward: more damage, armor and regen (RULES.bossReward)
+//   bulwark  `value` more armor (Bulwark Aura, refreshed while in range)
+//   burn     takes `value` magic damage per second
+//   rot      takes Grave Rot damage: `value` stacks at its ability `level` (see passives.ts)
+//   salve    heals `value` health per second (Healing Salve)
+//   clarity  restores `value` mana per second (Clarity Draught)
+//   shield   soaks up to `value` damage
+//   shroud   can't be brought below 1 health (Deathly Shroud)
+//   reaping  the next attack reaps (Reap; see passives.ts)
+//
+// This file sits low in the import graph (units.ts and stats.ts read it), so
+// hooks that need to deal damage or read stats are handed them (BuffEnv).
 
-import { ABILITIES, atLevel } from '../shared/data/abilities';
+import { ABILITIES, atLevel, type AbilityDef } from '../shared/data/abilities';
+import { RULES } from '../shared/data/rules';
 import { isBlocked } from '../shared/map/grid';
-import { TICK_RATE } from '../shared/protocol';
-import type { PlayerId } from '../shared/protocol';
-import { chargeHits } from './abilities';
-import type { Buff, Unit } from './state';
-import { maxHp, maxMana } from './stats';
-import { dealDamage } from './units';
+import { TICK_RATE, type DamageKind } from '../shared/protocol';
+import { enemiesNear } from './spatial';
+import type { Attacker, Buff, Unit } from './state';
 import type { Ctx } from './world';
 
 export interface BuffSpec {
   key: string;
-  src: Unit | { id: number; owner: PlayerId | null };
+  src: Attacker;
   /** Seconds. */
   duration: number;
   value?: number;
@@ -38,23 +43,143 @@ export interface BuffSpec {
   level?: number;
 }
 
-/** Keys where a fresh application replaces the value outright rather than keeping the stronger. */
-const REPLACE = new Set(['shield', 'knock', 'charge', 'dash']);
+/** What buff hooks may do beyond this file: passed in by the caller, so this file needn't import units.ts or stats.ts. */
+export interface BuffEnv {
+  dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind: DamageKind, over?: boolean): void;
+  maxHp(u: Unit): number;
+  maxMana(u: Unit): number;
+}
+
+/** Damage on its way into a unit, as buffs change it. */
+export interface IncomingHit {
+  amount: number;
+  /** How much of it a shield soaked up (reported on the hit event). */
+  absorbed: number;
+}
+
+/**
+ * Stats a buff changes, each from the buff. `slow` and `haste` are fractions of
+ * move speed, and only the strongest of each counts; the rest add up.
+ */
+export type BuffStat = 'armor' | 'damage' | 'regen' | 'attackSpeed' | 'slow' | 'haste';
+
+export interface BuffDef {
+  /** A fresh application replaces the value (and direction) outright, rather than keeping the stronger. */
+  replace?: boolean;
+  /** The unit can't act on its own while it has this. */
+  disables?: boolean;
+  stats?: Partial<Record<BuffStat, (b: Buff) => number>>;
+  /** Every tick, after units act. */
+  onTick?(ctx: Ctx, u: Unit, b: Buff, env: BuffEnv): void;
+  /** It ran out (not removed early), after it has been taken off. */
+  onExpire?(ctx: Ctx, u: Unit, b: Buff): void;
+  /** Damage is coming in (after armor): change it. */
+  onDamage?(ctx: Ctx, dst: Unit, b: Buff, hit: IncomingHit): void;
+}
+
+const v = (def: AbilityDef, name: string, lvl: number): number => atLevel(def.values[name]!, lvl);
+
+/** Knock, charge and dash: carried along (vx, vz) until a wall stops it. */
+function slide(ctx: Ctx, u: Unit, b: Buff): void {
+  const nx = u.x + b.vx * ctx.dt, nz = u.z + b.vz * ctx.dt;
+  if (isBlocked(ctx.world.grid, nx, nz)) {
+    b.until = ctx.state.tick; // hit a wall: stop here
+  } else {
+    u.x = nx;
+    u.z = nz;
+    ctx.moved.add(u.id);
+  }
+}
+
+/**
+ * Every buff there is. Where several touch the same thing, they act in this
+ * order: the boss's armor before Bulwark's, a shield before the shroud.
+ */
+export const BUFFS = {
+  stun: { disables: true },
+  knock: { replace: true, disables: true, onTick: slide },
+  charge: {
+    replace: true,
+    disables: true,
+    onTick(ctx, u, b, env) {
+      slide(ctx, u, b);
+      chargeHits(ctx, u, b, env);
+    },
+    onExpire(ctx, u) {
+      ctx.events.push({ t: 'impact', src: u.id, ability: 'charge', x: u.x, z: u.z });
+    },
+  },
+  dash: { replace: true, disables: true, onTick: slide },
+  slow: { stats: { slow: (b) => b.value } },
+  haste: { stats: { haste: (b) => b.value } },
+  quickdraw: { stats: { attackSpeed: (b) => b.value } },
+  jotunsFrost: { stats: { damage: () => RULES.bossReward.damage, armor: () => RULES.bossReward.armor, regen: () => RULES.bossReward.regen } },
+  bulwark: { stats: { armor: (b) => b.value } },
+  burn: {
+    onTick(ctx, u, b, env) {
+      env.dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * ctx.dt, 'magic', true);
+    },
+  },
+  rot: {
+    onTick(ctx, u, b, env) {
+      env.dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * v(ABILITIES.graveRot, 'dps', b.level) * ctx.dt, 'magic', true);
+    },
+  },
+  salve: {
+    onTick(ctx, u, b, env) {
+      u.hp = Math.min(env.maxHp(u), u.hp + b.value * ctx.dt);
+    },
+  },
+  clarity: {
+    onTick(ctx, u, b, env) {
+      u.mana = Math.min(env.maxMana(u), u.mana + b.value * ctx.dt);
+    },
+  },
+  shield: {
+    replace: true,
+    onDamage(ctx, dst, b, hit) {
+      const absorbed = Math.min(b.value, hit.amount);
+      b.value -= absorbed;
+      hit.amount -= absorbed;
+      hit.absorbed += absorbed;
+      if (b.value <= 1e-9) removeBuff(ctx, dst, b.key);
+    },
+  },
+  shroud: {
+    onDamage(_ctx, dst, _b, hit) {
+      if (dst.hp - hit.amount < 1) hit.amount = Math.max(0, dst.hp - 1);
+    },
+  },
+  reaping: {},
+} satisfies Record<string, BuffDef>;
+
+/** The definition of a buff key, or undefined for a key nothing defines. */
+export const buffDef = (key: string): BuffDef | undefined => (BUFFS as Record<string, BuffDef>)[key];
+
+/** Buffs that change damage coming in, in BUFFS order: dealDamage runs them. */
+export const DAMAGE_BUFFS = Object.entries(BUFFS as Record<string, BuffDef>).filter(([, d]) => d.onDamage);
+
+/** For each stat, the buffs that change it, in BUFFS order: stats.ts adds them up. */
+export const STAT_BUFFS: Record<BuffStat, [string, (b: Buff) => number][]> = { armor: [], damage: [], regen: [], attackSpeed: [], slow: [], haste: [] };
+for (const [key, d] of Object.entries(BUFFS as Record<string, BuffDef>)) {
+  for (const [stat, f] of Object.entries(d.stats ?? {})) STAT_BUFFS[stat as BuffStat].push([key, f]);
+}
 
 /**
  * Put a buff on `u`. A unit has at most one buff of each key: applying one it
- * already has extends it, and keeps the stronger value (a shield is simply renewed).
+ * already has extends it, and keeps the stronger value (unless the key replaces).
  */
 export function addBuff(ctx: Ctx, u: Unit, s: BuffSpec): void {
   if (u.dead) return;
   const until = ctx.state.tick + Math.max(1, Math.round(s.duration * TICK_RATE));
   const old = u.buffs.find((b) => b.key === s.key);
   if (old) {
-    old.until = REPLACE.has(s.key) ? until : Math.max(old.until, until);
-    old.value = REPLACE.has(s.key) ? (s.value ?? 0) : Math.max(old.value, s.value ?? 0);
+    const replace = !!buffDef(s.key)?.replace;
+    old.until = replace ? until : Math.max(old.until, until);
+    old.value = replace ? (s.value ?? 0) : Math.max(old.value, s.value ?? 0);
     old.src = s.src.id;
     old.owner = s.src.owner;
-    if (REPLACE.has(s.key)) {
+    if (replace) {
       old.vx = s.vx ?? 0;
       old.vz = s.vz ?? 0;
       old.hit = [];
@@ -73,32 +198,22 @@ export function removeBuff(ctx: Ctx, u: Unit, key: string): void {
   ctx.events.push({ t: 'buff', dst: u.id, buff: key, on: false });
 }
 
-/** Damage over time, forced movement, and expiry. Runs once a tick, after units act. */
-export function updateBuffs(ctx: Ctx): void {
-  const { state } = ctx, grid = ctx.world.grid;
-  for (const u of state.units) {
-    if (u.dead || u.buffs.length === 0) continue;
-    for (const b of [...u.buffs]) {
-      if (u.dead) break;
-      if (b.key === 'burn') dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * ctx.dt, 'magic', true);
-      if (b.key === 'rot') dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * atLevel(ABILITIES.graveRot.values.dps, b.level) * ctx.dt, 'magic', true);
-      if (b.key === 'salve') u.hp = Math.min(maxHp(u), u.hp + b.value * ctx.dt);
-      if (b.key === 'clarity') u.mana = Math.min(maxMana(u), u.mana + b.value * ctx.dt);
-      if (b.key === 'knock' || b.key === 'charge' || b.key === 'dash') {
-        const nx = u.x + b.vx * ctx.dt, nz = u.z + b.vz * ctx.dt;
-        if (isBlocked(grid, nx, nz)) {
-          b.until = state.tick; // hit a wall: stop here
-        } else {
-          u.x = nx;
-          u.z = nz;
-          ctx.moved.add(u.id);
-        }
-        if (b.key === 'charge') chargeHits(ctx, u, b);
-      }
-      if (state.tick + 1 >= b.until) {
-        removeBuff(ctx, u, b.key);
-        if (b.key === 'charge') ctx.events.push({ t: 'impact', src: u.id, ability: 'charge', x: u.x, z: u.z });
-      }
-    }
+/** Throw `t` `dist` units along (dx, dz) over a short flight. */
+export function knock(ctx: Ctx, src: Attacker, t: Unit, dx: number, dz: number, dist: number): void {
+  const l = Math.hypot(dx, dz) || 1, T = 0.3;
+  addBuff(ctx, t, { key: 'knock', src, duration: T, vx: (dx / l) * (dist / T), vz: (dz / l) * (dist / T) });
+}
+
+/** Charge, each tick: hit enemies the charger runs into, once each. */
+function chargeHits(ctx: Ctx, u: Unit, b: Buff, env: BuffEnv): void {
+  const def = ABILITIES.charge;
+  for (const o of enemiesNear(ctx.index, u.team, u.x, u.z, def.radius)) {
+    if (b.hit.includes(o.id)) continue;
+    b.hit.push(o.id);
+    env.dealDamage(ctx, u, o, v(def, 'damage', b.level), 'magic');
+    // Throw them to whichever side of the charge they are on.
+    const side = Math.sign(b.vx * (o.z - u.z) - b.vz * (o.x - u.x)) || 1;
+    knock(ctx, u, o, -b.vz * side, b.vx * side, v(def, 'knock', b.level));
+    addBuff(ctx, o, { key: 'stun', src: u, duration: v(def, 'stun', b.level) });
   }
 }

@@ -29,7 +29,7 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | Path | Contents |
 | --- | --- |
 | `shared/` | Code both sides use: math, seeded random numbers, noise, unit stats (`data/`), maps and the navigation grid (`map/`), and `protocol.ts`, the commands, events and snapshots that pass between them |
-| `sim/` | The backend: all game logic, as a fixed 30 Hz simulation. `systems/` holds commands, unit behaviour, movement and physics; `nav.ts` is the pathfinder; `harness.ts` runs scripted matches headless |
+| `sim/` | The backend: all game logic, as a fixed 30 Hz simulation. `systems/` holds commands, unit behaviour, movement, physics, buffs and the boss's turn; buffs are defined in `buffs.ts`, ability casts in `abilities.ts` and passives in `passives.ts`; `nav.ts` is the pathfinder; `harness.ts` runs scripted matches headless |
 | `client/` | The frontend: input and HUD (`main.ts`), the link to the backend (`bridge.ts`, `sim.worker.ts`), and the renderer (`engine/world.ts`, driving the legacy rendering code forked into `engine/legacy/`) |
 | `tools/` | Development scripts |
 | `legacy/` | The original game and its build tools |
