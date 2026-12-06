@@ -84,18 +84,32 @@ export function sendColumn(ctx: Ctx, team: Team, li: number, count: number, extr
   return out;
 }
 
-const CAMPS_FIRST = Math.round(RULES.firstCamps * TICK_RATE);
-const CAMPS_EVERY = Math.round(RULES.campRespawn * TICK_RATE);
-
-/** Fill empty jungle camps, at the first-camps time and every respawn interval after. Not while someone stands in one. */
+/**
+ * Fill each empty jungle camp when its time comes (the first-camps time, then
+ * `campRespawn` after it was cleared: see camps.ts). Not while someone stands
+ * in it. A patrol starts on its route, at its first waypoint.
+ */
 export function spawnCamps(ctx: Ctx): void {
   const { state } = ctx, camps = state.map.camps;
-  if (!camps?.length || state.tick < CAMPS_FIRST || (state.tick - CAMPS_FIRST) % CAMPS_EVERY !== 0) return;
+  if (!camps?.length) return;
   camps.forEach((c, i) => {
-    if (c.size === 'boss' || state.units.some((u) => !u.dead && u.camp === i)) return;
-    if (state.units.some((u) => !u.dead && u.team !== NEUTRAL && unitDef(u.kind).category !== 'structure' && Math.hypot(u.x - c.x, u.z - c.z) < RULES.campBlock)) return;
+    if (c.size === 'boss') return;
+    const empty = !state.units.some((u) => !u.dead && u.camp === i);
+    // Emptied some other way than a kill (camps.ts starts the clock on a kill): start it now.
+    if (empty && state.campAt[i] === Infinity) state.campAt[i] = state.tick + Math.round((c.path ? RULES.patrolRespawn : RULES.campRespawn) * TICK_RATE);
+    if (!empty || state.tick < (state.campAt[i] ?? Infinity)) return;
+    const home = c.path ? { x: c.path[0]!, z: c.path[1]! } : c;
+    // A hero standing in the camp holds it off (no camping the spawn); passing creeps don't.
+    if (state.units.some((u) => !u.dead && u.team !== NEUTRAL && unitDef(u.kind).category === 'hero' && Math.hypot(u.x - home.x, u.z - home.z) < RULES.campBlock)) return;
+    state.campAt[i] = Infinity; // until it is cleared again
     const kinds = RULES.camps[c.size];
     kinds.forEach((kind, k) => {
+      if (c.path) {
+        // A patrol: in a little column at the start of its route, setting off for the next waypoint.
+        const x = home.x + (k - (kinds.length - 1) / 2) * 1.3, z = home.z;
+        spawnUnit(state, { kind, team: NEUTRAL, x, z, camp: i, orders: [{ t: 'patrol', camp: i, i: 1 }] }, ctx.events);
+        return;
+      }
       // The first (the biggest, in a large camp) in the middle, the rest around it.
       const a = (k / Math.max(1, kinds.length - (k ? 1 : 0))) * Math.PI * 2 + i, r = k === 0 && kinds.length > 2 ? 0 : 1.1;
       const x = c.x + Math.sin(a) * r, z = c.z + Math.cos(a) * r;

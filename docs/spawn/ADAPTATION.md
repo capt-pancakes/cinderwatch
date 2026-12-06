@@ -237,6 +237,36 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
   - less healing near a Core that's open;
   - perhaps income that grows with the match clock.
 
+### S4: done
+- **Camps.**
+  - Two static camps a side: a small one nearer home and a medium one further out.
+  - One patrol a side: two golems walking a loop through their half of the jungle, passing near the middle of both lanes, along a trail kept clear of trees and worn into the ground.
+  - The Jotun stays in the centre.
+- **Buffs** (spec 11.3): each camp spot has a fixed buff for its killer, for 60 s.
+  - Fleet, near home: +20% speed.
+  - Might, further out: +15% attack damage, a new percentage stat (`damagePct`).
+  - Ironhide, on the patrols: +4.2 armor, which is the spec's 25 at our scale.
+  - They don't stack: a new one replaces any other camp buff, with a fresh minute.
+- **Credit:** the hero who lands the last blow on the group's last monster. A summon's blow counts for its owner's hero.
+- **The killer side's Commander** gets 30 for a camp and 45 for a patrol, once per clear (`sim/camps.ts`).
+- **Respawn:** each camp has its own clock, 90 s after it is cleared (a patrol, 120). Only a hero standing in a camp holds it off; passing creeps don't.
+- **Patrols** walk their loop waypoint by waypoint, healing as they go, as a camp does walking home. Attacked, they fight as a camp, and leash back to the nearest point of their route.
+- **On screen:**
+  - patrol routes, dashed on the minimap;
+  - looks for Might, Fleet and Ironhide;
+  - the active buff named under the portrait;
+  - a toast when you take a buff, and news when your side clears a patrol.
+- **Tests** (`sim/jungle.test.ts`, 8): all pass.
+  - The map's camps and buffs.
+  - Respawn to the tick, camp and patrol.
+  - The patrol keeps to its route, about as far round as its speed allows.
+  - Buff stat, replacement, expiry, and the stat coming back.
+  - One payment per clear: 30 for a camp, 45 for a patrol.
+  - A solo clear, with the hero's damage measurably up after.
+  - Two Fighters race for a patrol: only the last hitter gets the buff.
+  - Three camps in a row: Fleet, then Might, then Ironhide, each replacing the last with a fresh clock, for 30 + 30 + 45 to the chest.
+- **Not yet:** bots don't take camps. The spec doesn't ask it of S4; it belongs with S5's kits or S7's tuning.
+
 ## 7. Risks to watch
 
 - **Auto-spawn cadence.** At 8 g/s plus up to 12 g/s from towers, auto-spawn buys a 150-gold wave every 7.5–19 s. The spec's own tower simulation assumed a wave every 25 s. Check wave count, tower time-to-kill and performance in S3. Fixes would be wave cost or the auto rule, not tower stats.

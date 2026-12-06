@@ -15,10 +15,18 @@ export const RULES = {
    */
   mobsVsStructures: 2.9,
   /** Jungle camps: who lives in each size of camp. */
-  camps: { small: ['wolf', 'wolf'], medium: ['spider', 'spider', 'spider'], large: ['golem', 'spider', 'spider'], boss: ['jotun'] },
-  /** Camps first fill at this time (seconds), then empty ones refill every `campRespawn`... */
+  camps: { small: ['wolf', 'wolf'], medium: ['spider', 'spider', 'spider'], large: ['golem', 'spider', 'spider'], boss: ['jotun'], patrol: ['golem', 'golem'] },
+  /** Camps first fill at this time (seconds); each comes back `campRespawn` seconds after it is cleared (a patrol, `patrolRespawn`)... */
   firstCamps: 30,
-  campRespawn: 60,
+  campRespawn: 90,
+  patrolRespawn: 120,
+  /**
+   * What clearing a camp gives the hero who lands the last blow (spec 11.3),
+   * for `duration` seconds: Might, more attack damage (a fraction); Fleet,
+   * more move speed (a fraction); Ironhide, more armor (the spec's 25, /6 at
+   * our scale). They don't stack: a new one replaces the last, whatever it was.
+   */
+  campBuffs: { duration: 60, might: 0.15, fleet: 0.2, ironhide: 25 / 6 },
   /** ...unless someone is standing in the camp, this close. */
   campBlock: 4,
   /** Neutrals give up a chase this far from their camp, and heal this fraction of max health a second walking back. */
@@ -80,7 +88,7 @@ export const RULES = {
     startGold: 150,
     income: 8,
     perTower: 2,
-    killGold: { mob: 4, fighter: 25, commander: 40, camp: 30 },
+    killGold: { mob: 4, fighter: 25, commander: 40, camp: 30, patrol: 45 },
     /** Kills by its side's lane mobs teach the Commander this share of their experience. */
     mobXpShare: 0.5,
     autoCost: 150,

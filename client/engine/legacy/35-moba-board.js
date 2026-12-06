@@ -75,6 +75,10 @@ function buildMobaBoard(spec, bioIndex) {
   const FL = field(lanes, 6), FR = river ? field([river], RH + 5) : null;
   const dRoadAt = (x, z) => FL.d[cell(x, z)];
   const dRiverAt = (x, z) => FR ? FR.d[cell(x, z)] : 99;
+  // Patrols' routes (closed loops), worn into the ground.
+  const routes = camps.filter(c => c.path).map(c => mkPath([...c.path, c.path[0], c.path[1]]));
+  const FP = routes.length ? field(routes, 3) : null;
+  const dRouteAt = (x, z) => FP ? FP.d[cell(x, z)] : 99;
 
   // Lane heights: the ground under each, smoothed along its length.
   for (const L of lanes) {
@@ -157,7 +161,8 @@ function buildMobaBoard(spec, bioIndex) {
       if (!grout && d < HOME_R - 1) return [mulC(c, .9 + .14 * n2), L_MASON, .9];
     }
     // Trampled clearings at the camps, and wet mud along the river.
-    for (const k of camps) c = mixC(c, COL.earthD, smooth(4.2, 2, Math.hypot(x - k.x, z - k.z)) * .7);
+    for (const k of camps) if (!k.path) c = mixC(c, COL.earthD, smooth(4.2, 2, Math.hypot(x - k.x, z - k.z)) * .7);
+    c = mixC(c, COL.earthD, smooth(1.3, .4, dRouteAt(x, z)) * .5);
     const dw = dRiverAt(x, z);
     if (dw < RH + 1.6) c = mixC(c, COL.mud, smooth(RH + 1.6, RH - .2, dw) * .8);
     return [mulC(c, .84 + .3 * n2), L_DIRT, .97];
@@ -261,7 +266,8 @@ function buildMobaBoard(spec, bioIndex) {
   const free = (x, z, r) => {
     if (Math.abs(x) > W - 2 - r || Math.abs(z) > W - 2 - r) return false;
     if (dRoadAt(x, z) < ROAD_HALF + 1 + r || dRiverAt(x, z) < RH + .8 + r) return false;
-    for (const c of camps) if ((c.x - x) ** 2 + (c.z - z) ** 2 < (3 + r) ** 2) return false;
+    for (const c of camps) if (!c.path && (c.x - x) ** 2 + (c.z - z) ** 2 < (3 + r) ** 2) return false;
+    if (dRouteAt(x, z) < 1.2 + r) return false;
     for (const t of spec.blockers) if ((t.x - x) ** 2 + (t.z - z) ** 2 < (t.r + r + .4) ** 2) return false;
     for (const s of spec.structures) if ((s.x - x) ** 2 + (s.z - z) ** 2 < (5 + r) ** 2) return false;
     if (homeDist(x, z)[0] < HOME_R + HOME_BANK + 1 + r) return false;

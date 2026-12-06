@@ -13,6 +13,8 @@
 //   quickdraw  attacks `value` (a fraction) faster (refreshed while learned)
 //   jotunsFrost  the boss's reward: more damage, armor and regen (RULES.bossReward)
 //   bulwark  `value` more armor (Bulwark Aura, refreshed while in range)
+//   fortified  a Bastion's mobs: `value` more armor, for life
+//   might / fleet / ironhide  camp buffs: `value` more attack damage (a fraction) / move speed (a fraction) / armor
 //   burn     takes `value` magic damage per second
 //   rot      takes Grave Rot damage: `value` stacks at its ability `level` (see passives.ts)
 //   salve    heals `value` health per second (Healing Salve)
@@ -61,7 +63,8 @@ export interface IncomingHit {
  * Stats a buff changes, each from the buff. `slow` and `haste` are fractions of
  * move speed, and only the strongest of each counts; the rest add up.
  */
-export type BuffStat = 'armor' | 'damage' | 'regen' | 'attackSpeed' | 'slow' | 'haste';
+/** Stats buffs change. `damagePct`: attack damage, as a fraction more (summed). */
+export type BuffStat = 'armor' | 'damage' | 'damagePct' | 'regen' | 'attackSpeed' | 'slow' | 'haste';
 
 export interface BuffDef {
   /** A fresh application replaces the value (and direction) outright, rather than keeping the stronger. */
@@ -117,6 +120,10 @@ export const BUFFS = {
   bulwark: { stats: { armor: (b) => b.value } },
   /** A Bastion's mobs: a little armor, for life. */
   fortified: { stats: { armor: (b) => b.value } },
+  /** Camp buffs (camps.ts; spec 11.3): one at a time, for a minute. */
+  might: { stats: { damagePct: (b) => b.value } },
+  fleet: { stats: { haste: (b) => b.value } },
+  ironhide: { stats: { armor: (b) => b.value } },
   burn: {
     onTick(ctx, u, b, env) {
       env.dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * ctx.dt, 'magic', true);
@@ -162,7 +169,7 @@ export const buffDef = (key: string): BuffDef | undefined => (BUFFS as Record<st
 export const DAMAGE_BUFFS = Object.entries(BUFFS as Record<string, BuffDef>).filter(([, d]) => d.onDamage);
 
 /** For each stat, the buffs that change it, in BUFFS order: stats.ts adds them up. */
-export const STAT_BUFFS: Record<BuffStat, [string, (b: Buff) => number][]> = { armor: [], damage: [], regen: [], attackSpeed: [], slow: [], haste: [] };
+export const STAT_BUFFS: Record<BuffStat, [string, (b: Buff) => number][]> = { armor: [], damage: [], damagePct: [], regen: [], attackSpeed: [], slow: [], haste: [] };
 for (const [key, d] of Object.entries(BUFFS as Record<string, BuffDef>)) {
   for (const [stat, f] of Object.entries(d.stats ?? {})) STAT_BUFFS[stat as BuffStat].push([key, f]);
 }

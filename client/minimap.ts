@@ -130,6 +130,16 @@ export class Minimap {
         g.strokeStyle = COL.camp;
         continue;
       }
+      if (c2.path) {
+        // A patrol: its route, dashed.
+        g.setLineDash([3 * s, 3 * s]);
+        g.beginPath();
+        for (let k = 0; k < c2.path.length; k += 2) (k ? g.lineTo : g.moveTo).call(g, this.px(c2.path[k]!), this.pz(c2.path[k + 1]!));
+        g.closePath();
+        g.stroke();
+        g.setLineDash([]);
+        continue;
+      }
       g.beginPath();
       g.arc(this.px(c2.x), this.pz(c2.z), 2.2 * s, 0, Math.PI * 2);
       g.stroke();

@@ -19,7 +19,7 @@ import { fbm } from '../noise';
 import { rngCreate, rngFloat, rngRange, type RngState } from '../rng';
 import { catmull, polyAt, polyLength, polyNearest, relax, resample, segDist, type P2 } from './curve';
 import { flat, mirror, nearAny, smoothLane } from './moba';
-import type { CampSize, CampSpec, Circle, MapSpec, StructureSpec } from './spec';
+import type { CampBuff, CampSize, CampSpec, Circle, MapSpec, StructureSpec } from './spec';
 import { laneMap } from './lane';
 import { mobaMap } from './moba';
 
@@ -66,7 +66,13 @@ export function twoLaneMap(seed: number): MapSpec {
 
   const pit: P2 = [0, 0];
   const camps0 = makeCamps(rng, lanes, river);
-  const camps: CampSpec[] = [...camps0, ...camps0.map((c) => ({ ...c, x: -c.x, z: -c.z })), { x: pit[0], z: pit[1], size: 'boss' }];
+  // Each side's patrol walks a loop through its half of the jungle, passing close to the middle of both lanes.
+  const route0 = patrolRoute(rng);
+  const patrol = (route: P2[]): CampSpec => ({ x: route.reduce((a, p) => a + p[0], 0) / route.length, z: route.reduce((a, p) => a + p[1], 0) / route.length, size: 'patrol', buff: 'ironhide', path: flat(route) });
+  const camps: CampSpec[] = [
+    ...camps0, ...camps0.map((c) => ({ ...c, x: -c.x, z: -c.z })), { x: pit[0], z: pit[1], size: 'boss' },
+    patrol(route0), patrol(route0.map(mirror)),
+  ];
   // Heroes spawn, heal and command from behind the core, away from the lanes: attackers at the core
   // don't fight on top of the spawn and its healing pool.
   const spawn0: P2 = [-CORE - 5, 0];
@@ -78,7 +84,7 @@ export function twoLaneMap(seed: number): MapSpec {
     h: SIZE,
     cell: 0.5,
     obstacles: [],
-    blockers: makeForest(rng, seed, lanes, river, camps0, pit),
+    blockers: makeForest(rng, seed, lanes, river, camps0, pit, route0),
     lanes: lanes.map((l) => ({ pts: flat(l) })),
     structures,
     spawns: [
@@ -124,8 +130,9 @@ function crossRiver(rng: RngState): P2[] {
  * line. Each is jittered a little, and kept only where clear of lanes and river.
  */
 function makeCamps(rng: RngState, lanes: P2[][], river: P2[]): CampSpec[] {
-  const spots: [number, number, CampSize][] = [[-17, 5, 'small'], [-8, -6, 'medium']];
-  return spots.map(([x0, z0, size]) => {
+  // Each spot's buff is fixed (spec 11.3): Fleet nearer home, Might further out; the patrols give Ironhide.
+  const spots: [number, number, CampSize, CampBuff][] = [[-17, 5, 'small', 'fleet'], [-8, -6, 'medium', 'might']];
+  return spots.map(([x0, z0, size, buff]) => {
     const clear = (x: number, z: number) => nearAny(lanes, x, z) >= CAMP_LANE && polyNearest(river, x, z).d >= RIVER_HALF + 3 && Math.hypot(x, z) >= PIT_CLEAR + 4;
     let p: P2 = [x0, z0];
     for (let tries = 0; tries < 40; tries++) {
@@ -135,8 +142,23 @@ function makeCamps(rng: RngState, lanes: P2[][], river: P2[]): CampSpec[] {
         break;
       }
     }
-    return { x: p[0], z: p[1], size };
+    return { x: p[0], z: p[1], size, buff };
   });
+}
+
+/**
+ * Team 0's patrol route: a loop through its half of the jungle, down the
+ * middle side (by the river, nearest the enemy half) from near lane 0 to near
+ * lane 1, then back up the home side. A closed loop of points about a unit apart.
+ */
+function patrolRoute(rng: RngState): P2[] {
+  const j = () => rngRange(rng, -0.8, 0.8);
+  const ctrl: P2[] = [[-4.5 + j(), -SPREAD + 5], [-4.5 + j(), 0], [-4.5 + j(), SPREAD - 5], [-12 + j(), SPREAD - 4], [-14 + j(), 0], [-12 + j(), -SPREAD + 4]];
+  // Close the loop: walk it round twice and keep the middle lap, so the joins are as smooth as the rest.
+  const lap = catmull([...ctrl, ...ctrl, ...ctrl], 0.5);
+  const third = Math.floor(lap.length / 3);
+  const loop = resample(lap.slice(third, 2 * third + 1), 1);
+  return loop.slice(0, -1);
 }
 
 /**
@@ -144,8 +166,10 @@ function makeCamps(rng: RngState, lanes: P2[][], river: P2[]): CampSpec[] {
  * the jungle a wood with clearings for the camps and the pit, and trails from
  * every camp out to both lanes.
  */
-function makeForest(rng: RngState, seed: number, lanes: P2[][], river: P2[], camps: readonly { x: number; z: number }[], pit: P2): Circle[] {
+function makeForest(rng: RngState, seed: number, lanes: P2[][], river: P2[], camps: readonly { x: number; z: number }[], pit: P2, route: readonly P2[]): Circle[] {
   const trails: [P2, P2][] = [];
+  // The patrol's beaten track, all the way round.
+  for (let k = 0; k < route.length; k++) trails.push([route[k]!, route[(k + 1) % route.length]!]);
   for (const c of camps) {
     for (const l of lanes) trails.push([[c.x, c.z], l[polyNearest(l, c.x, c.z).i]!]);
   }

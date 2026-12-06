@@ -25,7 +25,7 @@ import { demoScenario } from './demo';
 import { BIOMES } from './biomes';
 import { Minimap } from './minimap';
 import { DEFAULT_ZOOM, World, type DrawProjectile, type DrawUnit } from './engine/world';
-import { COMMAND_KEYS, Hud, ITEM_KEYS, KEYS, LANE_NAMES, nextAutoLane, pickHero, showSummary } from './hud';
+import { BUFF_NAMES, COMMAND_KEYS, Hud, ITEM_KEYS, KEYS, LANE_NAMES, nextAutoLane, pickHero, showSummary } from './hud';
 import { FIGHTERS } from '../shared/data/roster';
 
 const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
@@ -88,6 +88,11 @@ bridge.onTick((snap, events) => {
   for (const e of events) {
     world.event(e);
     if (e.t === 'rejected' && e.player === bridge.player) hud.toast(e.reason);
+    // A camp cleared: our hero's new buff, or news of a teammate taking a patrol.
+    if (e.t === 'camp' && e.team === me?.team) {
+      if (e.player === me.id && e.buff) hud.toast(`${BUFF_NAMES[e.buff] ?? e.buff}, for ${RULES.campBuffs.duration} s`);
+      else if (!!bridge.map.camps?.[e.camp]?.path) hud.announce('Your side cleared a patrol', '#9be07a');
+    }
     // Our side's Commander sent a wave.
     if (e.t === 'wave' && e.team === me?.team) {
       const where = e.kind === 'beacon' ? 'from a beacon' : `${LANE_NAMES[e.lane] ?? ''} lane`.trim();

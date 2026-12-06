@@ -8,7 +8,7 @@ import { firstBossTick } from './boss';
 import { bossStomps, spawnBoss } from './systems/boss';
 import type { MapSpec } from '../shared/map/spec';
 import type { CommandEnvelope, EntityId, PlayerId, SimEvent, Snapshot, Team, UnitState } from '../shared/protocol';
-import { TICK } from '../shared/protocol';
+import { TICK, TICK_RATE } from '../shared/protocol';
 import { rngCreate } from '../shared/rng';
 import type { BotLevel } from '../shared/data/bots';
 import { MAX_LEVEL, RULES } from '../shared/data/rules';
@@ -103,6 +103,7 @@ export function createSim(config: SimConfig): Sim {
     bots: botLanes(config).map(([p, lane]) => newBot(config.seed, p.id, p.bot!, lane)),
     winner: null,
     bossAt: null,
+    campAt: (config.map.camps ?? []).map(() => Math.round(RULES.firstCamps * TICK_RATE)),
     ...(config.viewer === undefined ? {} : { viewer: config.viewer }),
   };
   state.bossAt = firstBossTick(state);
@@ -205,7 +206,7 @@ function wrap(state: State, world: World): Sim {
         case 'gold': return state.players.find((p) => p.id === e.player)?.team === viewer;
         case 'item': return state.players.find((p) => p.id === e.player)?.team === viewer;
         case 'rejected': case 'victory': case 'boss': case 'buyback': return true;
-      case 'wave': return e.team === viewer;
+      case 'wave': case 'camp': return e.team === viewer;
       }
     };
     return {

@@ -241,7 +241,8 @@ export class World {
     }
 
     for (const [i, c] of (this.map.camps ?? []).entries()) {
-      if (units.some((u) => u.team === NEUTRAL && Math.abs(u.x - c.x) < 6 && Math.abs(u.z - c.z) < 6)) torches.push(this.campLights[i]!);
+      // (A patrol has no one place to light.)
+      if (!c.path && units.some((u) => u.team === NEUTRAL && Math.abs(u.x - c.x) < 6 && Math.abs(u.z - c.z) < 6)) torches.push(this.campLights[i]!);
     }
 
     this.drawBraziers(dt, torches);

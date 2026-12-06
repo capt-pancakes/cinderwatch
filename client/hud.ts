@@ -37,6 +37,13 @@ export const LANE_NAMES = ['Top', 'Bottom'] as const;
 export const COMMAND_KEYS = { auto: 't', autoLane: 'x', waves: ['z', 'c'], beacon: 'v' } as const;
 
 export const ITEM_KEYS = ['1', '2', '3', '4', '5', '6'] as const;
+/** Buffs worth naming under the portrait: the camp buffs and the boss's. */
+export const BUFF_NAMES: Record<string, string> = {
+  might: `Might: +${RULES.campBuffs.might * 100}% damage`,
+  fleet: `Fleet: +${RULES.campBuffs.fleet * 100}% speed`,
+  ironhide: 'Ironhide: +armor',
+  jotunsFrost: "Jotun's Frost",
+};
 const TIERS: [ItemTier, string][] = [['consumable', 'Consumables'], ['basic', 'Basic'], ['advanced', 'Advanced']];
 /** A short tag for an item's slot, from its name: "Iron Blade" → "IB". */
 const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 3);
@@ -69,6 +76,7 @@ export class Hud {
   private readonly mpFill: HTMLElement;
   private readonly mpText: HTMLElement;
   private readonly rebuy: HTMLButtonElement;
+  private readonly buffLine: HTMLElement;
   private readonly slots: Slot[] = [];
   private readonly tip = el('div', 'hud-tip');
   private readonly toastEl = el('div', 'hud-toast');
@@ -137,6 +145,7 @@ export class Hud {
     const mp = el('div', 'hud-meter mp', this.portrait);
     this.mpFill = el('div', 'fill', mp);
     this.mpText = el('span', 'txt', mp);
+    this.buffLine = el('div', 'hud-buffs', this.portrait);
     this.rebuy = el('button', 'hud-rebuy', this.portrait);
     this.rebuy.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -321,6 +330,10 @@ export class Hud {
       this.mpText.textContent = '';
       this.portrait.classList.add('dead');
     }
+    // The hero's camp buff (or the boss's), by name.
+    const buffs = hero ? hero.buffs.filter((b) => b in BUFF_NAMES).map((b) => BUFF_NAMES[b]) : [];
+    this.buffLine.textContent = buffs.join(' · ');
+    this.buffLine.style.display = buffs.length ? '' : 'none';
     // Buyback, while dead.
     const dead = !hero && p.respawnAt !== null;
     this.rebuy.style.display = dead ? '' : 'none';

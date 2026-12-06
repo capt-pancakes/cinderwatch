@@ -62,6 +62,28 @@ export const BUFFS: Record<string, BuffLook> = {
       s.fx.groundRing(u.x, y + 0.06, u.z, { size: 1.4, color: [1.6, 1.3, 0.5], alpha: 0.35 });
     },
   },
+  // Camp buffs (one at a time). Might: an ember-red glow and sparks at the hands.
+  might: {
+    draw({ s, u, y, sc, dt }) {
+      const fx = s.fx;
+      fx.groundRing(u.x, y + 0.05, u.z, { size: 1.2, color: [2.2, 0.6, 0.25], alpha: 0.28 });
+      if (fx.rnd() < dt * 6) fx.mote(u.x + fx.rr(-0.3, 0.3), y + fx.rr(0.6, 1.1) * sc, u.z + fx.rr(-0.3, 0.3), { vel: [0, fx.rr(0.3, 0.8), 0], life: fx.rr(0.3, 0.6), size: 0.04, color: [2.8, 0.9, 0.3], drag: 1 });
+    },
+  },
+  // Fleet: a green trail at the feet.
+  fleet: {
+    draw({ s, u, y, dt }) {
+      const fx = s.fx;
+      if (fx.rnd() < dt * 14) fx.mote(u.x + fx.rr(-0.25, 0.25), y + fx.rr(0.05, 0.3), u.z + fx.rr(-0.25, 0.25), { vel: [0, fx.rr(0.1, 0.4), 0], life: fx.rr(0.35, 0.6), size: 0.05, color: [0.6, 2.2, 0.9], drag: 2 });
+    },
+  },
+  // Ironhide: a faint steel shimmer round the body.
+  ironhide: {
+    draw({ s, u, y, sc }) {
+      const k = 0.7 + 0.3 * Math.sin(s.t * 4 + u.id);
+      s.fx.haze(u.x, y + 0.85 * sc, u.z, { size: [1.7 * sc, 2 * sc], color: [0.6 * k, 0.75 * k, 1 * k], alpha: 0.22 });
+    },
+  },
   // The boss's reward: an icy glow at the feet, and frost drifting up.
   jotunsFrost: {
     draw({ s, u, y, dt }) {

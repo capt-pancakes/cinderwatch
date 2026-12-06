@@ -75,6 +75,8 @@ export type SimEvent =
   | { t: 'item'; player: PlayerId; item: string; action: 'buy' | 'sell' | 'use' }
   /** A player paid to bring its hero back early. Everyone hears of it. */
   | { t: 'buyback'; player: PlayerId; cost: number }
+  /** A jungle camp or patrol was cleared by `team` (`player`'s hero landing the last blow, and getting `buff`). That side hears of it. */
+  | { t: 'camp'; camp: number; team: Team; player: PlayerId | null; buff?: string; x: number; z: number }
   /** A Commander sent a wave (or a beacon's mobs). Its side hears of it. */
   | { t: 'wave'; player: PlayerId; team: Team; lane: number; kind: 'auto' | 'manual' | 'beacon'; cost: number; x: number; z: number }
   | { t: 'rejected'; player: PlayerId; reason: string }

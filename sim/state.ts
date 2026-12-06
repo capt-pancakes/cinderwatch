@@ -30,11 +30,13 @@ export interface State {
   winner: Team | null;
   /** The tick the boss next wakes, or null while it is up (or the map has no pit). */
   bossAt: number | null;
+  /** For each map camp: the tick it (re)fills, once empty. */
+  campAt: number[];
   /** Whose fog the snapshots respect (SimConfig.viewer); absent: no fog. */
   viewer?: Team;
 }
 
-export const STATE_VERSION = 7;
+export const STATE_VERSION = 8;
 
 /** What a bot remembers between decisions. */
 export interface BotState {
@@ -97,6 +99,8 @@ export type Order =
   | { t: 'attack'; target: EntityId; auto: boolean; until?: number }
   /** Neutrals at home: stand at their camp (index into map.camps), walking back and healing if away. */
   | { t: 'camp'; camp: number; x: number; z: number }
+  /** A patrol on its rounds: heading for waypoint `i` of its camp's path, then the next, round the loop. */
+  | { t: 'patrol'; camp: number; i: number }
   /** Creeps walking their lane: `i` is the waypoint they head for, `dir` +1 toward team 1's base, -1 back. */
   | { t: 'lane'; lane: number; dir: 1 | -1; i: number; off: number }
   | { t: 'hold' }

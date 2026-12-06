@@ -108,7 +108,8 @@ describe('jungle camps', () => {
 
     for (const u of neutrals(sim)) if (u.camp === 0) u.dead = true;
     const before = neutrals(sim).length;
-    steps(sim, RULES.campRespawn);
+    // (Emptied without a kill, it notices a tick later; see sim/twolane.test.ts for the timing to the tick.)
+    steps(sim, RULES.campRespawn + 0.1);
     expect(neutrals(sim).length).toBe(before + RULES.camps[sim.state.map.camps![0]!.size].length);
   });
 

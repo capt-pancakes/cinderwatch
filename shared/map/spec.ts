@@ -39,14 +39,21 @@ export interface StructureSpec {
   lane?: number;
 }
 
-/** 'boss': the Frost Jotun's pit, an objective for either side (see sim/boss.ts). */
-export type CampSize = 'small' | 'medium' | 'large' | 'boss';
+/** 'boss': the Frost Jotun's pit, an objective for either side (see sim/boss.ts). 'patrol': a group walking a loop. */
+export type CampSize = 'small' | 'medium' | 'large' | 'boss' | 'patrol';
+
+/** What clearing a camp gives the hero who lands the last blow (RULES.campBuffs). */
+export type CampBuff = 'might' | 'fleet' | 'ironhide';
 
 /** A jungle camp: where its neutral monsters stand and come back to. */
 export interface CampSpec {
   x: number;
   z: number;
   size: CampSize;
+  /** The buff its killer gets, if any. */
+  buff?: CampBuff;
+  /** A patrol's route: a closed loop as flat [x, z, ...] it walks round and round. (x, z) is its middle. */
+  path?: number[];
 }
 
 /** A shallow river, walkable: drawn as water, with no effect on play. */

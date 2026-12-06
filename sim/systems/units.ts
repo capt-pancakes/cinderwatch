@@ -85,6 +85,18 @@ function updateUnit(ctx: Ctx, u: Unit): void {
       } else clearPath(u);
       break;
     }
+    if (o.t === 'patrol') {
+      // On its rounds: the next waypoint of its loop, then the one after. It heals as it goes, like a camp walking home.
+      const path = ctx.state.map.camps?.[o.camp]?.path;
+      if (!path?.length) {
+        nextOrder(u);
+        continue;
+      }
+      const n = path.length / 2, wx = path[2 * (o.i % n)]!, wz = path[2 * (o.i % n) + 1]!;
+      if (moveToward(ctx, u, wx, wz, LANE) === 'arrived') o.i = (o.i + 1) % n;
+      u.hp = Math.min(maxHp(u), u.hp + maxHp(u) * RULES.campHeal * dt);
+      break;
+    }
     if (o.t === 'cast') {
       if (castOrder(ctx, u, o)) continue; // done or impossible: on to the next order
       break;
@@ -103,9 +115,8 @@ function updateUnit(ctx: Ctx, u: Unit): void {
     const t = findLive(ctx.state, o.target);
     const expired = o.until !== undefined && ctx.state.tick > o.until;
     const fled = t && o.auto && edgeDist(u, t) > (def.speed === 0 ? atk.range : def.acquireRange + AUTO_LEASH);
-    // Neutrals give up once drawn too far from their camp.
-    const home = u.camp >= 0 ? ctx.state.map.camps?.[u.camp] : undefined;
-    const leashed = !!home && Math.hypot(u.x - home.x, u.z - home.z) > RULES.campLeash;
+    // Neutrals give up once drawn too far from their camp (a patrol: from its route).
+    const leashed = u.camp >= 0 && fromHome(ctx, u) > RULES.campLeash;
     if (!t || expired || fled || leashed || ctx.invulnerable.has(t.id)) {
       nextOrder(u);
       continue; // carry on with whatever was queued underneath, this same tick
@@ -140,6 +151,16 @@ function forgetLost(ctx: Ctx, u: Unit): void {
   if (!t || seen(ctx, u.team, t)) return;
   nextOrder(u);
   if (!o.auto && unitDef(u.kind).speed > 0) u.orders.unshift({ t: 'move', x: t.x, z: t.z });
+}
+
+/** How far a neutral is from home: its camp, or the nearest point of its patrol route. */
+function fromHome(ctx: Ctx, u: Unit): number {
+  const c = ctx.state.map.camps?.[u.camp];
+  if (!c) return 0;
+  if (!c.path) return Math.hypot(u.x - c.x, u.z - c.z);
+  let best = Infinity;
+  for (let k = 0; k < c.path.length; k += 2) best = Math.min(best, Math.hypot(u.x - c.path[k]!, u.z - c.path[k + 1]!));
+  return best;
 }
 
 function nextOrder(u: Unit): void {

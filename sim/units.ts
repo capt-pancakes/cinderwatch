@@ -1,7 +1,8 @@
 // Creating, finding, damaging and removing units.
 
 import { BOSS, bossSlain } from './boss';
-import { commanderOf, killIncome, toChest } from './roles';
+import { commanderOf, killIncome } from './roles';
+import { campCleared } from './camps';
 import { DAMAGE_BUFFS } from './buffs';
 import { levelForXp, RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
@@ -173,7 +174,10 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
   const killerTeam = findUnit(ctx.state, src.id)?.team ?? p?.team;
   if (killerTeam !== undefined) {
     killIncome(ctx.state, killerTeam, dst);
-    if (dst.camp >= 0 && dst.kind !== BOSS && !ctx.state.units.some((o) => !o.dead && o.camp === dst.camp)) toChest(ctx.state, killerTeam, RULES.commander.killGold.camp);
+  }
+  // The last of a camp (or patrol): it starts its respawn clock, and pays and buffs its killer.
+  if (dst.camp >= 0 && dst.kind !== BOSS && !ctx.state.units.some((o) => !o.dead && o.camp === dst.camp)) {
+    campCleared(ctx, dst.camp, src.id, killerTeam === 0 || killerTeam === 1 ? killerTeam : undefined);
   }
   if (dst.kind === BOSS) bossSlain(ctx, dst, src.id);
   if (dst.kind === 'core' && ctx.state.winner === null) {
