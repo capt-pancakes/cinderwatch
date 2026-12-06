@@ -178,7 +178,7 @@ function tally(ctx: Ctx, src: Attacker, dst: Unit, amount: number): void {
 }
 
 /** Something hit a neutral: its whole camp turns on whoever did it (if they aren't fighting someone already). */
-export function provoke(ctx: Ctx, camp: number, attacker: EntityId): void {
+function provoke(ctx: Ctx, camp: number, attacker: EntityId): void {
   const a = findLive(ctx.state, attacker);
   if (!a || a.team === NEUTRAL) return;
   for (const u of ctx.state.units) {

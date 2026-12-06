@@ -6,7 +6,7 @@ import { castAim, castPoint, fireCast } from '../abilities';
 import { attackLanded, attackLaunched } from '../passives';
 import { RULES } from '../../shared/data/rules';
 import { attackDamage, attackInterval, isDisabled, maxHp } from '../stats';
-import { acquireTarget, dealDamage, drawAggro, edgeDist, findLive, provoke } from '../units';
+import { acquireTarget, dealDamage, drawAggro, edgeDist, findLive } from '../units';
 import type { Ctx } from '../world';
 import { seen } from '../vision';
 import { NEUTRAL } from '../../shared/protocol';
@@ -63,10 +63,6 @@ function updateUnit(ctx: Ctx, u: Unit): void {
       const e = acquireTarget(ctx, u, def.acquireRange, false);
       if (e && unitDef(e.kind).category === 'creep') first.target = e.id;
     }
-  } else if (atk && first?.t === 'camp' && def.acquireRange > 0 && Math.hypot(u.x - first.x, u.z - first.z) <= 0.4) {
-    // A jungle monster at home notices anyone who comes too close, and the whole camp joins in.
-    const e = acquireTarget(ctx, u, def.acquireRange, false);
-    if (e) provoke(ctx, u.camp, e.id);
   }
 
   let engaged = false;
