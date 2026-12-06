@@ -56,9 +56,22 @@ bridge.onTick((snap, events) => {
   prev = cur;
   cur = snap;
   world.setFog(snap.fog);
+  const me = snap.players[0];
   for (const e of events) {
     world.event(e);
     if (e.t === 'rejected' && e.player === 0) hud.toast(e.reason);
+    // Your gold, where it was earned: a last hit, a kill.
+    if (e.t === 'gold' && e.player === 0) world.float(e.x, e.z, `+${e.amount}`, '#ffd04a', e.amount >= 100);
+    if (e.t === 'level' && e.id === me?.hero) {
+      const h = snap.units.find((u) => u.id === e.id);
+      if (h) world.float(h.x, h.z, `Level ${e.level}`, '#9be07a', true, 2.6);
+    }
+  }
+  // Experience gained this tick, over your hero.
+  const before = prev.players[0];
+  if (me && before && me.xp > before.xp && me.level === before.level) {
+    const h = snap.units.find((u) => u.id === me.hero);
+    if (h) world.float(h.x + 0.4, h.z, `+${Math.round(me.xp - before.xp)} xp`, '#b6a6ff', false, 2.2);
   }
 });
 
@@ -93,14 +106,14 @@ const myHero = (): UnitState | undefined => {
 };
 
 const start = bridge.map.spawns[0]!;
-const cam = { x: start.x, z: start.z, follow: true, mx: -1, my: -1, drag: null as null | { x: number; y: number } };
+const cam = { x: start.x, z: start.z, vx: 0, vz: 0, ui: false, follow: true, mx: -1, my: -1, drag: null as null | { x: number; y: number } };
 // `#cam=x,z,zoom`: pin the camera, for screenshots.
 const pin = hash.get('cam')?.split(',').map(Number);
 if (pin) {
   cam.x = pin[0] ?? 0;
   cam.z = pin[1] ?? 0;
   cam.follow = false;
-  world.zoomBy(pin[2] ?? 1);
+  world.zoomBy(pin[2] ?? 1, true);
 }
 let attackMode = false;
 /** The ability slot being aimed, or -1. */
@@ -176,10 +189,16 @@ function fireAim(sx: number, sy: number, queue: boolean): boolean {
 }
 
 canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+// Middle button: the browser would start autoscroll (or paste) and swallow the drag.
+canvas.addEventListener('mousedown', (ev) => {
+  if (ev.button === 1) ev.preventDefault();
+});
+canvas.addEventListener('auxclick', (ev) => ev.preventDefault());
 canvas.addEventListener('pointerdown', (ev) => {
   if (ev.button === 1) {
     cam.drag = { x: ev.clientX, y: ev.clientY };
     cam.follow = false;
+    canvas.setPointerCapture(ev.pointerId);
     ev.preventDefault();
     return;
   }
@@ -196,7 +215,8 @@ canvas.addEventListener('pointerdown', (ev) => {
     const foe = world.unitAt(ev.clientX, ev.clientY, cur.units, (u) => u.team !== hero.team);
     if (foe) send({ t: 'attack', unit: hero.id, target: foe.id, queue });
     else send({ t: 'move', unit: hero.id, x: p.x, z: p.z, queue });
-    world.marker(foe ? foe.x : p.x, foe ? foe.z : p.z, foe ? 'attack' : 'move');
+    if (foe) world.marker(foe.x, foe.z, 'attack', foe.id);
+    else world.marker(p.x, p.z, 'move');
   } else if (ev.button === 0 && attackMode) {
     attackMode = false;
     send({ t: 'attackMove', unit: hero.id, x: p.x, z: p.z, queue });
@@ -213,6 +233,8 @@ window.addEventListener('pointermove', (ev) => {
     cam.mx = ev.clientX;
     cam.my = ev.clientY;
   }
+  // Over the ability bar or the minimap: no edge panning.
+  cam.ui = ev.target !== canvas && !cam.drag;
   if (cam.drag) {
     const a = world.groundAt(cam.drag.x, cam.drag.y), b = world.groundAt(ev.clientX, ev.clientY);
     if (a && b) {
@@ -222,8 +244,17 @@ window.addEventListener('pointermove', (ev) => {
     cam.drag = { x: ev.clientX, y: ev.clientY };
   }
 });
+// Leaving the window across an edge keeps the camera panning that way (the
+// pointer usually overshoots in a windowed browser); leaving elsewhere, or
+// switching away, stops it.
 document.addEventListener('pointerleave', () => {
+  const w = window.innerWidth, h = window.innerHeight;
+  if (cam.mx < EDGE || cam.mx > w - EDGE || cam.my < EDGE || cam.my > h - EDGE) return;
   cam.mx = cam.my = -1;
+});
+window.addEventListener('blur', () => {
+  cam.mx = cam.my = -1;
+  cam.vx = cam.vz = 0;
 });
 window.addEventListener('keydown', (ev) => {
   const hero = myHero(), k = ev.key.toLowerCase();
@@ -256,7 +287,8 @@ canvas.addEventListener('wheel', (ev) => {
 
 // ------------------------------------------------------------------- loop
 
-const EDGE = 10, PAN_SPEED = 26;
+/** Edge-pan zone, CSS pixels, and top speed (world units per second at zoom 1). */
+const EDGE = 36, PAN_SPEED = 30;
 
 let last = performance.now();
 function frame(now: number): void {
@@ -268,17 +300,25 @@ function frame(now: number): void {
 
   // Camera: follow the hero, or pan at the screen edge.
   const w = window.innerWidth, h = window.innerHeight;
-  if (cam.mx >= 0 && !cam.drag && !pin) {
-    const ex = cam.mx < EDGE ? -1 : cam.mx > w - EDGE ? 1 : 0, ez = cam.my < EDGE ? -1 : cam.my > h - EDGE ? 1 : 0;
-    if (ex || ez) {
-      cam.follow = false;
-      cam.x += ex * PAN_SPEED * dt;
-      cam.z += ez * PAN_SPEED * dt * 1.3;
-    }
+  // Edge panning: faster the nearer the edge, easing in and out, and quicker when zoomed out.
+  let ex = 0, ez = 0;
+  if (cam.mx >= 0 && !cam.drag && !cam.ui && !pin) {
+    const into = (d: number) => Math.min(1, Math.max(0, 1 - d / EDGE));
+    ex = into(w - 1 - cam.mx) - into(cam.mx);
+    ez = into(h - 1 - cam.my) - into(cam.my);
   }
+  const speed = PAN_SPEED / world.zoom;
+  cam.vx = damp(cam.vx, ex * speed, 10, dt);
+  cam.vz = damp(cam.vz, ez * speed * 1.3, 10, dt);
+  if (ex || ez) cam.follow = false;
+  if (Math.abs(cam.vx) + Math.abs(cam.vz) > 0.05) {
+    cam.x += cam.vx * dt;
+    cam.z += cam.vz * dt;
+  }
+  // Keep the view over the map: the camera looks north, so it sees further past the bottom edge.
   const half = bridge.map.w / 2 - 6;
   cam.x = Math.max(-half, Math.min(half, cam.x));
-  cam.z = Math.max(-half, Math.min(half, cam.z));
+  cam.z = Math.max(-half, Math.min(half - 6, cam.z));
   const hero = units.find((u) => u.id === cur.players[0]?.hero);
   if (hero && cam.follow) {
     cam.x = damp(cam.x, hero.x, 6, dt);
@@ -296,6 +336,8 @@ function frame(now: number): void {
       world.aim = { x: hero.x, z: hero.z, range: def.range, ok: true, ...(def.radius ? { radius: def.radius } : {}), ...(at ? { at } : {}) };
     }
   } else if (aiming >= 0) aiming = -1;
+  const mine = cur.units.find((u) => u.id === cur.players[0]?.hero);
+  world.intent = mine ? { ...(mine.target === undefined ? {} : { target: mine.target }), ...(mine.goal ? { goal: mine.goal } : {}) } : null;
   world.draw(dt, units, projectiles, cam);
   minimap.draw(units, cur.players[0]?.team ?? 0, cur.players[0]?.hero ?? null, world.fogShown, [world.groundAt(0, 0), world.groundAt(w, 0), world.groundAt(w, h), world.groundAt(0, h)]);
   hud.aiming = aiming;
@@ -319,7 +361,7 @@ function frame(now: number): void {
     : '';
   status.textContent =
     `${clock} · gold ${me?.gold ?? 0} · last hits ${me?.lastHits ?? 0}${score} · next wave in ${Math.ceil((nextWave - cur.tick) / TICK_RATE)} s${heroLine}${points}` +
-    `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom` +
+    `\nRight-click: move / attack · A + click: attack-move · Q W E R: abilities · S stop · H hold · Shift queues · Space: follow hero · Wheel: zoom · Middle-drag: pan` +
     (cur.winner === null ? '' : '\nReload the page to play again.');
 }
 // `#ff=seconds`: fast-forward the match before the first frame (local backend only), for screenshots.

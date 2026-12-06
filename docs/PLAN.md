@@ -338,6 +338,16 @@ Part 4, 3v3, is done:
 - Fog: lose an enemy in the trees, and watch the minimap.
 - Frame rate on your machine.
 
+**First playtest feedback, addressed:**
+- **Order feedback:** orders show a ring that closes in on the spot or the unit. The hero's current target has a pulsing red ring, and an attack-move destination has an amber one.
+- **Floating text:** last hits float the gold earned, and the hero shows experience gained and level-ups.
+- **Camera:**
+  - Zoom eases, limited to 0.6–2.8×.
+  - Middle-drag no longer triggers the browser's autoscroll.
+  - Edge panning ramps up across a 36-pixel band and eases in and out.
+  - Panning carries on if the pointer leaves the window through an edge, and is off over the HUD and minimap.
+- **Hero balance stays as it is:** in play, the Warden vs the Stormcaller felt even.
+
 Known rough edges:
 - Trees don't block sight.
 - There are only two heroes.

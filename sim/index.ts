@@ -5,7 +5,7 @@
 // projectiles fly -> units push apart -> regeneration -> the dead are removed.
 
 import type { MapSpec } from '../shared/map/spec';
-import type { CommandEnvelope, EntityId, PlayerId, SimEvent, Snapshot, Team } from '../shared/protocol';
+import type { CommandEnvelope, EntityId, PlayerId, SimEvent, Snapshot, Team, UnitState } from '../shared/protocol';
 import { TICK } from '../shared/protocol';
 import { rngCreate } from '../shared/rng';
 import type { BotLevel } from '../shared/data/bots';
@@ -142,6 +142,13 @@ function wrap(state: State, world: World): Sim {
     if (u.castT <= 0 || o?.t !== 'cast') return null;
     return state.players.find((p) => p.hero === u.id)?.abilities[o.slot]?.key ?? null;
   };
+  const intent = (u: State['units'][number]): Pick<UnitState, 'target' | 'goal'> => {
+    const first = u.orders[0], goal = u.orders.find((o) => o.t === 'move' || o.t === 'attackMove');
+    return {
+      ...(first?.t === 'attack' ? { target: first.target } : {}),
+      ...(goal && (goal.t === 'move' || goal.t === 'attackMove') ? { goal: { t: goal.t, x: goal.x, z: goal.z } } : {}),
+    };
+  };
   const visible = (u: State['units'][number]): boolean => viewer === undefined || isSeen(vision, viewer, u);
   const snapshot = (): Snapshot => ({
     tick: state.tick,
@@ -151,6 +158,7 @@ function wrap(state: State, world: World): Sim {
       id: u.id, kind: u.kind, team: u.team, owner: u.owner, x: u.x, z: u.z, facing: u.facing,
       hp: u.hp, hpMax: maxHp(u), anim: u.anim, animT: u.animT, invulnerable: invulnerable.has(u.id),
       mana: u.mana, manaMax: maxMana(u), level: u.level, buffs: u.buffs.map((b) => b.key), casting: castingKey(u),
+      ...(u.owner === null ? {} : intent(u)),
     })),
     projectiles: state.projectiles
       .filter((p) => viewer === undefined || p.team === viewer || canSee(vision[viewer]!, p.x, p.z))

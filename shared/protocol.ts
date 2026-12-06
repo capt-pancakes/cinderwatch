@@ -92,6 +92,12 @@ export interface UnitState {
   buffs: string[];
   /** The ability being cast (during its cast point), or null. */
   casting: string | null;
+  /**
+   * Units a player commands: what they are attacking now (chosen or picked
+   * up on the way), and where they are walking or attack-moving to.
+   */
+  target?: EntityId;
+  goal?: { t: 'move' | 'attackMove'; x: number; z: number };
 }
 
 export interface ProjectileState {

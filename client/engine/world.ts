@@ -142,6 +142,14 @@ export class World {
   private readonly campLights: { lI: number; lx: number; ly: number; lz: number; alive: boolean; lseed: number; lCol: number }[];
   /** Set by the frontend while an ability is being aimed. */
   aim: Aim | null = null;
+  /** Order markers: a ring that snaps shut where you clicked. */
+  private readonly markers: { x: number; z: number; kind: 'move' | 'attack' | 'attackMove'; t: number; id?: EntityId }[] = [];
+  /** Floating text: gold, experience. World position, rising as it fades. */
+  private readonly floats: { x: number; y: number; z: number; text: string; color: string; t: number; big: boolean }[] = [];
+  /** What the player's hero is up to, for the target ring and the attack-move flag. */
+  intent: { target?: EntityId; goal?: { t: 'move' | 'attackMove'; x: number; z: number } } | null = null;
+  /** Zoom eases toward this. */
+  private zoomTo = 1;
   /** Fog of war: the latest from the backend, and what is drawn, easing toward it. */
   private fog: { want: Uint8Array; shown: Float32Array; tex: THREE.DataTexture; grid: FogState } | null = null;
 
@@ -414,12 +422,14 @@ export class World {
 
     this.drawLobs(dt);
     this.drawFalls(dt);
+    this.drawMarkers(dt);
     if (this.aim) this.drawAim(this.aim);
 
     E.updateDebris(dt, E.FX.groundAt, () => {});
 
     // Camera and lights.
     const CAM = E.CAM;
+    CAM.zoom = E.damp(CAM.zoom, this.zoomTo, 12, dt);
     CAM.x = focus.x; CAM.z = focus.z; CAM.y = 0.4;
     // The moon's shadow map only covers ±31 units: carry it with the view.
     E.LT.moon.position.set(this.moonPos[0]! + CAM.x, this.moonPos[1]!, this.moonPos[2]! + CAM.z);
@@ -442,7 +452,7 @@ export class World {
     E.applyCamera();
     E.R.dofD = 22; // applyCamera measures this from the old 36-unit board
     E.renderFrame();
-    this.drawBars();
+    this.drawBars(dt);
   }
 
   private makeUnit(u: UnitState): UnitView {
@@ -760,11 +770,11 @@ export class World {
   }
 
   /** A dotted ring on the ground. */
-  private ring(x: number, z: number, r: number, c: readonly number[], a: number, n = Math.max(24, Math.round(r * 9))): void {
+  private ring(x: number, z: number, r: number, c: readonly number[], a: number, n = Math.max(24, Math.round(r * 9)), dot = 0.14): void {
     const E = this.E;
     for (let i = 0; i < n; i++) {
       const t = (i / n) * Math.PI * 2 + this.t * 0.4, px = x + Math.cos(t) * r, pz = z + Math.sin(t) * r;
-      E.FX.add.push(px, this.heightAt(px, pz) + 0.1, pz, 0.14, 0.14, 0, 0, c[0], c[1], c[2], a, 0, 0, 0, 0);
+      E.FX.add.push(px, this.heightAt(px, pz) + 0.1, pz, dot, dot, 0, 0, c[0], c[1], c[2], a, 0, 0, 0, 0);
     }
   }
 
@@ -787,7 +797,7 @@ export class World {
     return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (1 - (v.y * 0.5 + 0.5)) * window.innerHeight };
   }
 
-  private drawBars(): void {
+  private drawBars(dt: number): void {
     const c = this.hud.getContext('2d');
     if (!c) return;
     const R = this.E.R, W = R.dw, H = R.dh, pix = Math.max(1, Math.round(R.dh / R.ih)), k = R.dpr || 1;
@@ -805,6 +815,7 @@ export class World {
       c.fillRect(x, y, Math.max(pix, Math.round(w * b.frac)), h);
     }
     c.globalAlpha = 1;
+    this.drawFloats(c, dt, k);
   }
 
   // ------------------------------------------------------------ picking
@@ -850,17 +861,70 @@ export class World {
   }
 
   /** A glow on the ground where an order was given. */
-  marker(x: number, z: number, kind: 'move' | 'attack' | 'attackMove'): void {
-    const c = kind === 'move' ? [0.5, 1.6, 0.6] : kind === 'attack' ? [2.2, 0.5, 0.3] : [2, 1.4, 0.4];
-    const y = this.heightAt(x, z) + 0.06;
-    this.E.fxTimed(4, x, y, z, 1.5, 1.5, c[0], c[1], c[2], 0.9, 0.45, { ground: true });
-    this.E.fxTimed(4, x, y, z, 0.6, 0.6, c[0]! * 1.5, c[1]! * 1.5, c[2]! * 1.5, 1, 0.3, { ground: true });
+  /** Show an order: a ring that closes in on the spot (or on the unit attacked). */
+  marker(x: number, z: number, kind: 'move' | 'attack' | 'attackMove', id?: EntityId): void {
+    this.markers.push({ x, z, kind, t: 0, ...(id === undefined ? {} : { id }) });
+    if (this.markers.length > 6) this.markers.shift();
   }
 
-  /** Zoom in or out, keeping within sensible limits. */
-  zoomBy(f: number): void {
-    const CAM = this.E.CAM;
-    CAM.zoom = Math.min(1.8, Math.max(0.25, CAM.zoom * f));
+  /** Text that floats up from a world point and fades: gold for a kill, experience. */
+  float(x: number, z: number, text: string, color: string, big = false, up = 1.6): void {
+    this.floats.push({ x, y: this.heightAt(x, z) + up, z, text, color, t: 0, big });
+  }
+
+  private drawMarkers(dt: number): void {
+    const COLS = { move: [0.5, 1.8, 0.6], attack: [2.4, 0.45, 0.3], attackMove: [2.4, 1.3, 0.3] } as const;
+    for (let i = this.markers.length - 1; i >= 0; i--) {
+      const m = this.markers[i]!;
+      m.t += dt;
+      const T = 0.55, k = Math.min(1, m.t / T);
+      if (k >= 1) { this.markers.splice(i, 1); continue; }
+      const at = m.id !== undefined ? this.lastSeen.get(m.id) : undefined;
+      const x = at?.x ?? m.x, z = at?.z ?? m.z;
+      const ease = 1 - (1 - k) * (1 - k), r = (at ? 1.6 : 1.3) - ease * (at ? 0.9 : 0.95), c = COLS[m.kind];
+      this.ring(x, z, r, c, 1 - k * 0.6, 32, 0.24);
+      if (!at) this.E.FX.add.push(x, this.heightAt(x, z) + 0.08, z, 0.35, 0.35, 0, 0, c[0], c[1], c[2], 1 - k, 0, 0, 0, 0);
+    }
+    // The hero's current target: a slowly turning red ring under it, for as long as it lasts.
+    const it = this.intent;
+    const tgt = it?.target !== undefined ? this.lastSeen.get(it.target) : undefined;
+    if (tgt) {
+      const r = unitDef(tgt.kind).radius + 0.45, pulse = 0.65 + 0.25 * Math.sin(this.t * 6);
+      this.ring(tgt.x, tgt.z, r, [2.6, 0.4, 0.25], pulse, Math.max(22, Math.round(r * 26)), 0.2);
+    }
+    // Attack-moving: a small amber flag ring at the destination.
+    if (it?.goal?.t === 'attackMove') this.ring(it.goal.x, it.goal.z, 0.55, [2.4, 1.3, 0.3], 0.8, 16, 0.2);
+  }
+
+  private drawFloats(c: CanvasRenderingContext2D, dt: number, k: number): void {
+    const T = 1.3;
+    for (let i = this.floats.length - 1; i >= 0; i--) {
+      const f = this.floats[i]!;
+      f.t += dt;
+      if (f.t >= T) { this.floats.splice(i, 1); continue; }
+      const p = this.project(f.x, f.y + f.t * 1.1, f.z), a = f.t < 0.15 ? f.t / 0.15 : 1 - Math.max(0, (f.t - 0.6) / (T - 0.6));
+      const size = Math.round((f.big ? 17 : 12) * k * (f.t < 0.15 ? 1 + (0.15 - f.t) * 2 : 1));
+      c.globalAlpha = a;
+      c.font = `700 ${size}px ui-monospace, Menlo, Consolas, monospace`;
+      c.textAlign = 'center';
+      c.lineWidth = 3 * k;
+      c.strokeStyle = '#08090c';
+      c.strokeText(f.text, p.x * k, p.y * k);
+      c.fillStyle = f.color;
+      c.fillText(f.text, p.x * k, p.y * k);
+    }
+    c.globalAlpha = 1;
+  }
+
+  /** The current zoom (1 = default; higher is closer). */
+  get zoom(): number {
+    return this.E.CAM.zoom;
+  }
+
+  /** Zoom in or out, keeping within sensible limits. It eases there over a few frames. */
+  zoomBy(f: number, free = false): void {
+    this.zoomTo = free ? this.zoomTo * f : Math.min(2.8, Math.max(0.6, this.zoomTo * f));
+    if (free) this.E.CAM.zoom = this.zoomTo;
   }
 }
 
