@@ -36,7 +36,14 @@ export type Command =
   /** Use the item in an inventory slot (0-5), if it has a use. */
   | { t: 'use'; unit: EntityId; slot: number }
   /** Dead: pay to come back now (see buybackCost). */
-  | { t: 'buyback' };
+  | { t: 'buyback' }
+  /**
+   * Commanders. Auto-spawn on or off, and where auto waves go (a lane, or -1:
+   * alternate). A manual wave down a lane. The Skirmisher's beacon.
+   */
+  | { t: 'autoSpawn'; on: boolean; lane: number }
+  | { t: 'wave'; lane: number }
+  | { t: 'beacon' };
 
 /** A command as the backend receives it: who sent it. */
 export interface CommandEnvelope {
@@ -68,6 +75,8 @@ export type SimEvent =
   | { t: 'item'; player: PlayerId; item: string; action: 'buy' | 'sell' | 'use' }
   /** A player paid to bring its hero back early. Everyone hears of it. */
   | { t: 'buyback'; player: PlayerId; cost: number }
+  /** A Commander sent a wave (or a beacon's mobs). Its side hears of it. */
+  | { t: 'wave'; player: PlayerId; team: Team; lane: number; kind: 'auto' | 'manual' | 'beacon'; cost: number; x: number; z: number }
   | { t: 'rejected'; player: PlayerId; reason: string }
   /** The boss woke in its pit, or fell (to `team`). Everyone hears of it. */
   | { t: 'boss'; action: 'spawn' | 'slain'; x: number; z: number; team?: Team }
@@ -168,6 +177,11 @@ export interface PlayerState {
   items: (ItemState | null)[];
   /** A bot's difficulty, or null for a person. */
   bot: BotLevel | null;
+  /**
+   * Commanders: auto-spawn on or off, and its lane (-1: alternate, starting
+   * with `nextLane`); the tick the beacon is ready again. Absent for Fighters.
+   */
+  command?: { auto: boolean; lane: number; nextLane: number; beaconAt: number };
 }
 
 /** What the frontend sees after each tick. */

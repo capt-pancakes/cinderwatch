@@ -25,7 +25,16 @@ export interface HudHandlers {
   buy(item: ItemKey): void;
   /** Dead: pay to come back now. */
   buyback(): void;
+  /** Commanders: auto-spawn on or off and its lane (-1: alternate); a manual wave down a lane; the beacon. */
+  autoSpawn(on: boolean, lane: number): void;
+  wave(lane: number): void;
+  beacon(): void;
 }
+
+/** What the lanes are called on screen: lane 0 runs along the top of the map, lane 1 the bottom. */
+export const LANE_NAMES = ['Top', 'Bottom'] as const;
+/** Commander keys: T auto on/off, X auto's lane, Z / C a manual wave top / bottom, V the beacon. */
+export const COMMAND_KEYS = { auto: 't', autoLane: 'x', waves: ['z', 'c'], beacon: 'v' } as const;
 
 export const ITEM_KEYS = ['1', '2', '3', '4', '5', '6'] as const;
 const TIERS: [ItemTier, string][] = [['consumable', 'Consumables'], ['basic', 'Basic'], ['advanced', 'Advanced']];
@@ -78,7 +87,36 @@ export class Hud {
   private tipItem: { slot?: number; key?: ItemKey; at: HTMLElement } | null = null;
   /** Whether the player can shop right now (set by main.ts). */
   atShop = false;
+  /** Commanders: whether it stands in its base zone, where it can spawn (set by main.ts). */
+  inBase = false;
+  private readonly abilityRow: HTMLElement;
+  private readonly command: HTMLElement;
+  private readonly cmd: { chest: HTMLElement; auto: HTMLButtonElement; lane: HTMLButtonElement; waves: HTMLButtonElement[]; beacon: HTMLButtonElement; note: HTMLElement };
   private last: { p?: PlayerState; hero?: UnitState } = {};
+  private updateCommand(p: PlayerState, tick: number): void {
+    const c = p.command!, C = RULES.commander, k = COMMAND_KEYS, ui = this.cmd;
+    const arch = unitDef(p.heroKind ?? 'bastion').hero?.archetype;
+    ui.chest.textContent = `War chest ${Math.floor(p.gold)}`;
+    ui.auto.textContent = `${k.auto.toUpperCase()} Auto: ${c.auto ? 'on' : 'off'}`;
+    ui.auto.classList.toggle('on', c.auto);
+    ui.auto.title = `Auto-spawn: a wave of ${C.waveSize} for ${C.autoCost} gold the moment the chest has it`;
+    ui.lane.textContent = `${k.autoLane.toUpperCase()} ${c.lane < 0 ? 'Alternate' : LANE_NAMES[c.lane]}`;
+    ui.lane.title = 'Where auto waves go';
+    const manual = arch === 'bastion' ? `Reinforced wave: ${C.waveSize} mobs, +40% health, +20% damage` : `Big wave: ${C.skirmishWave} mobs`;
+    ui.waves.forEach((b, i) => {
+      b.textContent = `${k.waves[i]!.toUpperCase()} ${LANE_NAMES[i]} · ${C.manualCost}`;
+      b.title = manual;
+      b.disabled = !this.inBase || p.gold < C.manualCost;
+    });
+    const rank = C.beacon.rankLevels.filter((l) => p.level >= l).length, wait = Math.ceil((c.beaconAt - tick) / 30);
+    ui.beacon.style.display = arch === 'skirmisher' ? '' : 'none';
+    ui.beacon.textContent = rank === 0 ? `${k.beacon.toUpperCase()} Beacon at level ${C.beacon.level}` : wait > 0 ? `${k.beacon.toUpperCase()} Beacon · ${wait} s` : `${k.beacon.toUpperCase()} Beacon · ${C.beacon.cost}`;
+    ui.beacon.title = `Vanguard Beacon: ${C.beacon.mobs} mobs where you stand, anywhere; they join the nearest lane`;
+    ui.beacon.disabled = rank === 0 || wait > 0 || p.gold < C.beacon.cost;
+    ui.note.textContent = this.inBase ? (c.auto ? 'Sending waves as gold comes in' : 'Banking gold') : 'Out of base: no waves until you return';
+    ui.note.classList.toggle('away', !this.inBase);
+  }
+
   /** The slot being aimed, highlighted. */
   aiming = -1;
   learning = false;
@@ -105,7 +143,7 @@ export class Hud {
       this.on.buyback();
     });
 
-    const row = el('div', 'hud-abilities', bar);
+    const row = (this.abilityRow = el('div', 'hud-abilities', bar));
     KEYS.forEach((key, i) => {
       const cell = el('div', 'hud-cell', row);
       const plus = el('button', 'hud-plus', cell);
@@ -132,6 +170,33 @@ export class Hud {
       });
       this.slots.push({ root, name, cost, pips, shade, count, plus });
     });
+    // The Commander's panel, in place of the ability bar: the war chest, auto-spawn, manual waves, the beacon.
+    this.command = el('div', 'hud-command', bar);
+    const head1 = el('div', 'cmd-row', this.command);
+    const chest = el('span', 'cmd-chest', head1);
+    const auto = el('button', 'cmd-btn', head1);
+    const lane = el('button', 'cmd-btn', head1);
+    const row2 = el('div', 'cmd-row', this.command);
+    const waves = LANE_NAMES.map(() => el('button', 'cmd-btn', row2));
+    const beacon = el('button', 'cmd-btn', row2);
+    const note = el('div', 'cmd-note', this.command);
+    this.cmd = { chest, auto, lane, waves, beacon, note };
+    const click = (b: HTMLButtonElement, fn: () => void) => b.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      fn();
+    });
+    click(auto, () => {
+      const c = this.last.p?.command;
+      if (c) this.on.autoSpawn(!c.auto, c.lane);
+    });
+    click(lane, () => {
+      const c = this.last.p?.command;
+      if (c) this.on.autoSpawn(c.auto, nextAutoLane(c.lane));
+    });
+    waves.forEach((b, i) => click(b, () => this.on.wave(i)));
+    click(beacon, () => this.on.beacon());
+    this.command.style.display = 'none';
+
     // The bag: gold, six slots, the shop button.
     const side = el('div', 'hud-side', bar);
     const top = el('div', 'hud-goldrow', side);
@@ -264,6 +329,11 @@ export class Hud {
       this.rebuy.disabled = wait > 0 || p.gold < cost;
       this.rebuy.textContent = wait > 0 ? `Buyback ready in ${wait} s` : `Buy back now · ${cost} gold`;
     }
+
+    const commanding = !!p.command;
+    this.abilityRow.style.display = commanding ? 'none' : '';
+    this.command.style.display = commanding ? '' : 'none';
+    if (p.command) this.updateCommand(p, tick);
 
     p.abilities.forEach((a, i) => {
       const s = this.slots[i]!, ad = abilityDef(a.key), max = maxAbilityLevel(ad);
@@ -428,7 +498,7 @@ export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1, biome
     const wrap = el('div', 'picker');
     document.body.appendChild(wrap);
     el('h1', '', wrap).textContent = 'Cinderwatch';
-    el('p', 'dim', wrap).textContent = 'Choose the match, your opponents and the map, then your hero';
+    el('p', 'dim', wrap).textContent = 'Choose the match, your opponents and the map, then your hero or Commander';
     const sizes = el('div', 'picker-foes', wrap);
     const sizeOptions: [1 | 3, string][] = [[1, '1 v 1'], [3, '3 v 3, with two bot allies']];
     const sizeButtons = sizeOptions.map(([n, label]) => {
@@ -466,13 +536,17 @@ export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1, biome
       b.classList.toggle('on', i === biome);
       return b;
     });
-    const row = el('div', 'picker-row', wrap);
+    // Fighters, then Commanders (each side of three has one Commander and two Fighters).
+    const fighters = el('div', 'picker-row', wrap);
+    el('p', 'dim picker-label', wrap).textContent = 'Or command your side: hold the base and buy its waves (always three a side)';
+    const commanders = el('div', 'picker-row', wrap);
     for (const [key, d] of heroes) {
-      const card = el('button', 'picker-card', row);
+      const card = el('button', 'picker-card', (d as { hero: { role?: string } }).hero.role === 'commander' ? commanders : fighters);
       el('b', '', card).textContent = d.name;
       el('span', '', card).textContent = (d as { hero: { blurb: string } }).hero.blurb;
       const list = el('span', 'dim', card);
-      list.textContent = (d as { hero: { abilities: readonly string[] } }).hero.abilities.map((a, i) => `${KEYS[i]} ${abilityDef(a).name}`).join(' · ');
+      const abilities = (d as { hero: { abilities: readonly string[] } }).hero.abilities;
+      list.textContent = abilities.length ? abilities.map((a, i) => `${KEYS[i]} ${abilityDef(a).name}`).join(' · ') : 'Spells to come';
       card.addEventListener('click', () => {
         wrap.remove();
         resolve({ hero: key, bot, size, biome });
@@ -480,3 +554,6 @@ export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1, biome
     }
   });
 }
+
+/** Auto-spawn's lane, next in turn: alternate, then each lane. */
+export const nextAutoLane = (lane: number): number => (lane + 2) % (LANE_NAMES.length + 1) - 1;

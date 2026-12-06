@@ -1,10 +1,10 @@
-// The match the page starts: you, as the hero you picked, on the three-lane
-// map (or the one-lane map), against a bot, or with two bot allies against
-// three, or against nobody.
+// The match the page starts: you, as the hero (or Commander) you picked, on
+// the two-lane map by default, against a bot, or three a side with bot allies,
+// or against nobody.
 
 import type { BotLevel } from '../shared/data/bots';
 import { buildMap, type MapName } from '../shared/map/twolane';
-import { UNITS, unitDef } from '../shared/data/units';
+import { isCommander, sideOfThree } from '../shared/data/roster';
 import type { SimConfig } from '../sim';
 
 export interface Match {
@@ -23,17 +23,26 @@ export interface Match {
   map?: MapName;
 }
 
-/** Every hero, so a side's bots can mix them. */
-const HEROES = Object.keys(UNITS).filter((k) => !!unitDef(k).hero);
-/** The `i`th hero counting on from `k` (so a side of three is three different heroes). */
-const nth = (k: string, i: number): string => HEROES[(HEROES.indexOf(k) + i) % HEROES.length] ?? k;
-
+/**
+ * One-on-one: your hero against `foe`, timed waves for both. Three a side:
+ * each side is a Commander and two Fighters (you play your pick; bots the
+ * rest). Picking a Commander always makes it three a side.
+ */
 export function demoScenario(m: Match): SimConfig {
-  const size = m.bot ? (m.size ?? 1) : 1;
-  const players: NonNullable<SimConfig['players']> = [{ id: 0, team: 0, hero: m.hero, level: m.level ?? 1 }];
-  // Each side's heroes all differ (while there are enough heroes).
-  for (let i = 1; i < size; i++) players.push({ id: i, team: 0, hero: nth(m.hero, i), bot: m.bot! });
-  if (m.bot) for (let i = 0; i < size; i++) players.push({ id: size + i, team: 1, hero: nth(m.foe, i), bot: m.bot });
+  const commander = isCommander(m.hero);
+  const size = m.bot ? (commander ? 3 : (m.size ?? 1)) : 1;
+  const players: NonNullable<SimConfig['players']> = [];
+  if (size === 1) {
+    players.push({ id: 0, team: 0, hero: m.hero, level: m.level ?? 1 });
+    if (m.bot) players.push({ id: 1, team: 1, hero: m.foe, bot: m.bot });
+  } else {
+    const ours = sideOfThree(m.seed, 0, m.hero), theirs = sideOfThree(m.seed, 1, isCommander(m.foe) ? undefined : m.foe);
+    // You are player 0, in your hero's slot; bots fill the rest of your side, then theirs.
+    const mine = ours.indexOf(m.hero);
+    players.push({ id: 0, team: 0, hero: m.hero, level: m.level ?? 1 });
+    ours.forEach((hero, i) => i !== mine && players.push({ id: players.length, team: 0, hero, bot: m.bot! }));
+    for (const hero of theirs) players.push({ id: players.length, team: 1, hero, bot: m.bot! });
+  }
   return {
     seed: m.seed,
     viewer: 0,

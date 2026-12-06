@@ -30,6 +30,14 @@ export interface Aim {
   ok: boolean;
 }
 
+/** A Commander's base zone, where it can spawn waves: green while it stands inside, amber when it has left. */
+export interface Zone {
+  x: number;
+  z: number;
+  r: number;
+  inside: boolean;
+}
+
 /** What the player's hero is up to, for the target ring and the attack-move flag. */
 export interface Intent {
   target?: EntityId;
@@ -66,8 +74,9 @@ export class Overlays {
     this.floats.push({ x, y, z, text, color, t: 0, big });
   }
 
-  /** The in-world part: markers, the target ring and the aim. */
-  draw(s: Stage, dt: number, intent: Intent | null, aim: Aim | null): void {
+  /** The in-world part: the base zone, markers, the target ring and the aim. */
+  draw(s: Stage, dt: number, intent: Intent | null, aim: Aim | null, zone: Zone | null = null): void {
+    if (zone) dottedRing(s, zone.x, zone.z, zone.r, zone.inside ? [0.5, 1.7, 0.7] : [2.2, 1.2, 0.3], zone.inside ? 0.45 : 0.85);
     this.drawMarkers(s, dt, intent);
     if (aim) this.drawAim(s, aim);
   }

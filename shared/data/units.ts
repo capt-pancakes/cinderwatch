@@ -31,8 +31,15 @@ export interface HeroDef {
   mana: number;
   manaRegen: number;
   growth: { hp: number; regen: number; mana: number; manaRegen: number; damage: number; armor: number };
-  /** Slots Q, W, E, R. The last is the ultimate. */
-  abilities: readonly [string, string, string, string];
+  /** Slots Q, W, E, R. The last is the ultimate. (Commanders have none yet: their kits come in S5.) */
+  abilities: readonly string[];
+  /**
+   * 'commander': the side's Commander (docs/spawn/ADAPTATION.md, 4.1). Its
+   * player's gold is the side's war chest, which buys the creep waves.
+   */
+  role?: 'commander';
+  /** Commanders: what their waves are like (see RULES.commander). */
+  archetype?: 'bastion' | 'skirmisher';
   /** One line for the hero picker. */
   blurb: string;
 }
@@ -94,6 +101,34 @@ export const UNITS = {
       growth: { hp: 48, regen: 0.1, mana: 22, manaRegen: 0.1, damage: 3.0, armor: 0.3 },
       abilities: ['piercingShot', 'vault', 'quickdraw', 'deadeye'],
       blurb: 'A forest archer. Long shots, quick feet, and one arrow that never misses.',
+    },
+  },
+  /**
+   * The Commanders: they hold the base and buy the waves. Weaker in a fight
+   * than a Fighter, and slower, but worth more to kill (RULES.commander.killGold).
+   */
+  bastion: {
+    name: 'Bastion', category: 'hero',
+    hp: 540, regen: 1.5, armor: 3, speed: 2.9, turnRate: 12, radius: 0.4, acquireRange: 5, bounty: 150, xp: 120,
+    attack: { damage: 30, kind: 'physical', range: 4.5, windup: 0.4, backswing: 0.4, interval: 1.4, projectileSpeed: 14 },
+    hero: {
+      mana: 300, manaRegen: 1.4,
+      growth: { hp: 50, regen: 0.15, mana: 25, manaRegen: 0.1, damage: 2, armor: 0.3 },
+      abilities: [],
+      role: 'commander', archetype: 'bastion',
+      blurb: 'Commander, the turtle. Reinforced waves (+40% health, +20% damage) and sturdier mobs.',
+    },
+  },
+  skirmisher: {
+    name: 'Skirmisher', category: 'hero',
+    hp: 500, regen: 1.2, armor: 2, speed: 3.1, turnRate: 13, radius: 0.38, acquireRange: 5, bounty: 150, xp: 120,
+    attack: { damage: 30, kind: 'physical', range: 4.5, windup: 0.4, backswing: 0.4, interval: 1.3, projectileSpeed: 14 },
+    hero: {
+      mana: 300, manaRegen: 1.4,
+      growth: { hp: 45, regen: 0.12, mana: 25, manaRegen: 0.1, damage: 2, armor: 0.25 },
+      abilities: [],
+      role: 'commander', archetype: 'skirmisher',
+      blurb: 'Commander, on the move. Bigger waves (7 mobs), and from level 3 a beacon that calls mobs anywhere.',
     },
   },
   gravecaller: {

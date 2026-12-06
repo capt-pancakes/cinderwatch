@@ -178,6 +178,60 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
   - a scripted full push through T1, T2, T3 and the Core wins, and both connected clients get the victory event.
 - **Balance signal for S3 and S7:** 3v3 normal-bot matches on this map run 25–30 minutes, against the spec's target of 10–15. The Commanders' wave buying in S3 (a wave every 7.5–19 s instead of 25) is the expected fix. Measure again then.
 
+### S3: done
+- **The Commander** is a hero with a role (`HeroDef.role: 'commander'`), in two archetypes: **Bastion** and **Skirmisher**. Their spells come in S5.
+  - A side of three is one Commander and two Fighters (`shared/data/roster.ts`).
+  - Picking a Commander always makes it three a side.
+  - The server takes `--seats fighter|commander`.
+- **The war chest** is the Commander's gold (`sim/commander.ts`, `sim/roles.ts`).
+  - Income: 8 a second, plus 2 a second for each standing tower, recalculated every payment.
+  - Kills by its side: 4 per mob, 25 per Fighter, 40 per Commander, 30 per camp cleared, paid once on the last monster. This is on top of the killer's own bounty.
+  - Fighters keep their own gold for the shop.
+  - Bot Commanders don't shop, so every coin goes to waves.
+- **Waves.**
+  - Auto (the default) buys a 150-gold wave of 5 the moment the chest has it, down a chosen lane or alternating.
+  - Manual: 280 for a Bastion's Reinforced wave (5 mobs, +40% health and +20% damage) or a Skirmisher's 7 mobs.
+  - A Bastion's mobs are Fortified: +1.7 armor, about 10% less damage taken.
+  - A side with no Commander (one-on-one, practice) keeps the timed waves.
+- **Base lock:** spawning only within 6 units of the base marker, and the server rejects it beyond.
+  - That's the spec's 6 left unconverted: heroes, respawns and fresh waves all crowd that spot and push each other about, and 3.7 kept nudging a Commander standing at home out of its own zone.
+- **Vanguard Beacon (Skirmisher):**
+  - unlocks at level 3, then ranks up at 5 and 7, with a cooldown of 20 / 16 / 12 s;
+  - costs 70;
+  - calls 2 mobs where the Skirmisher stands, anywhere, and they join the nearest lane;
+  - at most 4 of its mobs can be alive at once.
+- **Commander experience.** A base-locked Commander barely levels from nearby kills, so it gets half the experience of every kill its side's lane mobs make. Without this a Skirmisher would rarely reach level 3 for its beacon.
+- **Bot Commanders:**
+  - they hold the base;
+  - easy: auto, alternating;
+  - normal: auto, steered to the lane where the enemy has the most mobs;
+  - hard: banks for manual waves to that lane;
+  - a Skirmisher calls its beacon whenever it can.
+- **On screen:**
+  - the picker has a row of Commanders;
+  - for a Commander, a panel replaces the ability bar: the war chest, auto (T), auto's lane (X), manual waves top and bottom (Z and C), the beacon (V);
+  - its buttons grey out, with a reason, outside the base zone;
+  - a ring marks the zone, green inside and amber outside;
+  - the side hears of big waves and beacons.
+- **Map fix found here:** the innermost towers moved from 9 to 11 units out from the Core. At 9, one lane's last tower still covered the Core when the other lane was cleared, so clearing a lane didn't really open it.
+- **Tests** (`sim/commander.test.ts`, 15): all pass.
+  - Income per second, and lower income once a tower falls.
+  - Exact kill and camp gold.
+  - Auto at its exact price and one below.
+  - Both manual waves.
+  - The zone's edge and one step beyond, with auto held off outside.
+  - A Fighter is refused.
+  - Every rule of the beacon.
+  - Five idle minutes match the hand count.
+  - Leave, try, return, try, ordering a wave every tick: exactly the in-base orders spawn.
+  - Beacon mobs join the lane and fight.
+  - An auto bot against a banking bot for 3 minutes: about one wave every 7.5 s against one every 14 s, and no chest below zero.
+  - Over the network, a Fighter's seat is refused and the Commander's isn't.
+- **Balance signal for S7, measured:** 3v3 normal-bot matches with Commanders still run 28–30 minutes, about 200 waves a side. Traced: towers fall steadily, and a Core can be open by minute 18. But defending a base is strong (6% healing a second near the Core, the Commander there, fresh waves spawning on top of attackers), and attacking bots arrive one at a time and die. Levers for S7:
+  - bots that group up to push when ahead;
+  - less healing near a Core that's open;
+  - perhaps income that grows with the match clock.
+
 ## 7. Risks to watch
 
 - **Auto-spawn cadence.** At 8 g/s plus up to 12 g/s from towers, auto-spawn buys a 150-gold wave every 7.5–19 s. The spec's own tower simulation assumed a wave every 25 s. Check wave count, tower time-to-kill and performance in S3. Fixes would be wave cost or the auto rule, not tower stats.

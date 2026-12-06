@@ -31,11 +31,13 @@ const CORE = 27;
 /** The lanes' straight runs are at z = -SPREAD and z = +SPREAD. */
 const SPREAD = 19;
 /**
- * Towers stand this far along their lane from their own core: T3 (innermost,
- * guarding the fork), T2, T1. The last stretch to the core is the shortest,
- * and the outer towers leave a tower-free stretch in the middle of the lane.
+ * Towers stand this far along their lane from their own core: T3 (innermost),
+ * T2, T1. The last stretch to the core is the shortest, and the outer towers
+ * leave a tower-free stretch in the middle of the lane. T3 stands far enough
+ * past the fork that the other lane's T3 can't reach the core: clear one lane
+ * and the core is open, as the spec means.
  */
-const TOWER_AT = [9, 19, 30];
+const TOWER_AT = [11, 21, 31];
 const LANE_CLEAR = 4;
 const RIVER_HALF = 1.5;
 const PIT_CLEAR = 5;

@@ -21,7 +21,8 @@
 //
 // The pieces: view.ts (what a bot sees), shop.ts (items, buyback, potions),
 // fight.ts (sizing up fights), spells.ts (when to cast each ability, by hero),
-// lane.ts (farming, pushing, positioning), boss.ts (helping with the boss).
+// lane.ts (farming, pushing, positioning), boss.ts (helping with the boss),
+// commander.ts (a Commander's own game: base, waves, beacon).
 
 import { BOT_LEVELS, type BotLevel, type BotTuning } from '../../shared/data/bots';
 import type { Command, CommandEnvelope, PlayerId, PlayerState } from '../../shared/protocol';
@@ -33,6 +34,7 @@ import { isDisabled, maxHp } from '../stats';
 import { findLive } from '../units';
 import type { Ctx } from '../world';
 import { bossFight } from './boss';
+import { decideCommander } from './commander';
 import { attackDps, fightTarget, harassTarget, kite } from './fight';
 import { besides, canFinish, clearTarget, lastHit, laneMove, position, progress, pushTarget, stepBack } from './lane';
 import { drink, rebuy, shop } from './shop';
@@ -61,6 +63,9 @@ export function botCommands(ctx: Ctx): CommandEnvelope[] {
 // ------------------------------------------------------------------ decisions
 
 function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] {
+  // A Commander plays its own game: base, waves, beacon (commander.ts). Its gold is the war
+  // chest, so a bot one doesn't shop: every coin goes to waves.
+  if (p.command) return [...learn(p), ...rebuy(ctx, p), ...decideCommander(ctx, b, p)];
   const out: Command[] = [...learn(p), ...shop(ctx, b, p), ...rebuy(ctx, p)];
   const me = p.hero === null ? undefined : findLive(ctx.state, p.hero);
   if (!me || isDisabled(me)) return out;

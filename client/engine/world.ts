@@ -19,7 +19,7 @@ import { NEUTRAL, type EntityId, type FogState, type SimEvent, type UnitState } 
 import { drawBuffs } from './buffs';
 import { Fog } from './fog';
 import type { Rgb } from './fx';
-import { Overlays, type Aim, type HealthBar, type Intent } from './overlays';
+import { Overlays, type Aim, type HealthBar, type Intent, type Zone } from './overlays';
 import { pose } from './pose';
 import { Projectiles } from './projectiles';
 import { barTop, deathFx, drawRig, makeView } from './rigs';
@@ -42,6 +42,8 @@ export class World {
   aim: Aim | null = null;
   /** What the player's hero is up to, for the target ring and the attack-move flag. */
   intent: Intent | null = null;
+  /** A Commander's base zone, ringed on the ground (set by main.ts). */
+  zone: Zone | null = null;
   private readonly B: LegacyEngine;
   private readonly s: Stage;
   private readonly structures: Structures;
@@ -241,7 +243,7 @@ export class World {
 
     this.projectiles.draw(s, projectiles, dt, torches);
     s.flights.draw(s, dt);
-    this.overlays.draw(s, dt, this.intent, this.aim);
+    this.overlays.draw(s, dt, this.intent, this.aim, this.zone);
 
     E.updateDebris(dt, E.FX.groundAt, () => {});
 

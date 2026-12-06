@@ -1,6 +1,7 @@
 // Creating, finding, damaging and removing units.
 
 import { BOSS, bossSlain } from './boss';
+import { commanderOf, killIncome, toChest } from './roles';
 import { DAMAGE_BUFFS } from './buffs';
 import { levelForXp, RULES } from '../shared/data/rules';
 import { armorMultiplier, unitDef } from '../shared/data/units';
@@ -29,6 +30,11 @@ export interface UnitSpawn {
   orders?: Order[];
   /** Creeps: health and damage multiplier. Default 1. */
   power?: number;
+  /** Creeps: extra health and damage multipliers (a Bastion's Reinforced Wave). */
+  hpMul?: number;
+  dmgMul?: number;
+  /** Who called it (a Commander's beacon), for the cap on how many may live. */
+  by?: PlayerId;
 }
 
 export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit {
@@ -48,6 +54,9 @@ export function spawnUnit(state: State, s: UnitSpawn, events: SimEvent[]): Unit 
     hp: def.hp,
     level: def.hero ? (player?.level ?? 1) : 0,
     power: s.power ?? 1,
+    ...(s.hpMul ? { hpMul: s.hpMul } : {}),
+    ...(s.dmgMul ? { dmgMul: s.dmgMul } : {}),
+    ...(s.by !== undefined ? { by: s.by } : {}),
     mana: 0,
     buffs: [],
     castT: 0,
@@ -159,6 +168,13 @@ export function dealDamage(ctx: Ctx, src: Attacker, dst: Unit, raw: number, kind
     if (p && p.team !== dst.team) p.kills++;
   }
   shareXp(ctx, dst);
+  commanderXp(ctx, findUnit(ctx.state, src.id), dst);
+  // The killer's side's war chest takes its share: a mob, a Fighter, a Commander, a cleared camp.
+  const killerTeam = findUnit(ctx.state, src.id)?.team ?? p?.team;
+  if (killerTeam !== undefined) {
+    killIncome(ctx.state, killerTeam, dst);
+    if (dst.camp >= 0 && dst.kind !== BOSS && !ctx.state.units.some((o) => !o.dead && o.camp === dst.camp)) toChest(ctx.state, killerTeam, RULES.commander.killGold.camp);
+  }
   if (dst.kind === BOSS) bossSlain(ctx, dst, src.id);
   if (dst.kind === 'core' && ctx.state.winner === null) {
     const winner = (1 - dst.team) as Team;
@@ -199,6 +215,18 @@ function shareXp(ctx: Ctx, dead: Unit): void {
     return !!h && Math.hypot(h.x - dead.x, h.z - dead.z) <= RULES.xpRange;
   });
   for (const p of near) addXp(ctx, p, xp / near.length);
+}
+
+/**
+ * A side's lane mob landed a kill: its Commander, who sent the wave from the
+ * base, learns from it (half the experience). Otherwise a Commander holding
+ * its base would hardly level at all.
+ */
+function commanderXp(ctx: Ctx, killer: Unit | undefined, dead: Unit): void {
+  if (!killer || killer.owner !== null || unitDef(killer.kind).category !== 'creep' || killer.team === dead.team) return;
+  const c = killer.team === 0 || killer.team === 1 ? commanderOf(ctx.state, killer.team) : undefined;
+  const def = unitDef(dead.kind);
+  if (c && def.xp > 0) addXp(ctx, c, (def.category === 'hero' ? def.xp + dead.level * 40 : def.xp) * RULES.commander.mobXpShare);
 }
 
 /** Give a player's hero experience, levelling it up as far as that goes. */

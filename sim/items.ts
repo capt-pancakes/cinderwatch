@@ -88,5 +88,6 @@ export function useItem(ctx: Ctx, p: PlayerState, u: Unit, slot: number): string
 export function passiveGold(ctx: Ctx): void {
   const { state } = ctx;
   if (state.tick === 0 || state.tick % TICK_RATE !== 0) return;
-  for (const p of state.players) if (p.heroKind) p.gold += RULES.goldPerSecond;
+  // Commanders' gold is the war chest, with its own income (commander.ts).
+  for (const p of state.players) if (p.heroKind && !p.command) p.gold += RULES.goldPerSecond;
 }

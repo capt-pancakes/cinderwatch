@@ -25,7 +25,8 @@ import { demoScenario } from './demo';
 import { BIOMES } from './biomes';
 import { Minimap } from './minimap';
 import { DEFAULT_ZOOM, World, type DrawProjectile, type DrawUnit } from './engine/world';
-import { Hud, ITEM_KEYS, KEYS, pickHero, showSummary } from './hud';
+import { COMMAND_KEYS, Hud, ITEM_KEYS, KEYS, LANE_NAMES, nextAutoLane, pickHero, showSummary } from './hud';
+import { FIGHTERS } from '../shared/data/roster';
 
 const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
 const seed = Number(hash.get('seed')) || 1 + Math.floor(Math.random() * 9000);
@@ -64,8 +65,8 @@ async function joinServer(url: string): Promise<Bridge> {
 async function playHere(): Promise<Bridge> {
   const pick = isHero(asked) ? { hero: asked, bot: botArg, size: sizeArg, biome: biomeArg } : await pickHero(botArg, sizeArg, biomeArg);
   const heroKind = pick.hero;
-  const heroes = Object.keys(UNITS).filter(isHero);
-  const foeKind = isHero(hash.get('foe')) ? hash.get('foe')! : (heroes.find((k) => k !== heroKind) ?? heroKind);
+  // The enemy you face is a Fighter (their side's Commander is a bot of its own).
+  const foeKind = isHero(hash.get('foe')) ? hash.get('foe')! : (FIGHTERS.find((k) => k !== heroKind) ?? FIGHTERS[0]!);
   // `#worker=1`: run the backend in its own thread, talking only by message.
   return createBridge(
     demoScenario({ seed, hero: heroKind, level: Number(hash.get('level')) || 1, bot: pick.bot, foe: foeKind, size: pick.size, map: MAP_NAMES.find((n) => n === hash.get('map')) ?? 'two' }),
@@ -87,6 +88,13 @@ bridge.onTick((snap, events) => {
   for (const e of events) {
     world.event(e);
     if (e.t === 'rejected' && e.player === bridge.player) hud.toast(e.reason);
+    // Our side's Commander sent a wave.
+    if (e.t === 'wave' && e.team === me?.team) {
+      const where = e.kind === 'beacon' ? 'from a beacon' : `${LANE_NAMES[e.lane] ?? ''} lane`.trim();
+      if (e.player === me.id) hud.toast(e.kind === 'beacon' ? 'Beacon: mobs called' : `${e.kind === 'manual' ? 'Big wave' : 'Wave'} sent, ${where}`);
+      else if (e.kind !== 'auto') hud.announce(`Your Commander sent a ${e.kind === 'beacon' ? 'beacon' : 'big wave'}, ${where}`, '#9be07a');
+      minimap.ping(e.x, e.z);
+    }
     if (e.t === 'buyback') {
       const p = snap.players.find((q) => q.id === e.player);
       if (e.player === me?.id) hud.toast(`Bought back for ${e.cost} gold`);
@@ -189,7 +197,16 @@ const hud = new Hud({
   },
   buy: (item) => send({ t: 'buy', item }),
   buyback: () => send({ t: 'buyback' }),
+  autoSpawn: (on, lane) => send({ t: 'autoSpawn', on, lane }),
+  wave: (lane) => send({ t: 'wave', lane }),
+  beacon: () => send({ t: 'beacon' }),
 });
+
+/** Commanders: whether it stands in its base zone, where it can spawn (as the backend decides). */
+function inBase(): boolean {
+  const p = meIn(cur), hero = myHero(), home = bridge.map.spawns[p?.team ?? 0];
+  return !!hero && !!home && Math.hypot(hero.x - home.x, hero.z - home.z) <= RULES.commander.baseRadius;
+}
 
 /** Whether the player can shop: its hero dead, or near its base (as the backend decides). */
 function atShop(): boolean {
@@ -367,6 +384,15 @@ window.addEventListener('keydown', (ev) => {
     } else pressAbility(slot, ev.shiftKey);
     return;
   }
+  // A Commander's keys: auto on/off, auto's lane, manual waves, the beacon.
+  const command = meIn(cur)?.command;
+  if (command) {
+    const K = COMMAND_KEYS, wave = K.waves.indexOf(k as (typeof K.waves)[number]);
+    if (k === K.auto) return send({ t: 'autoSpawn', on: !command.auto, lane: command.lane });
+    if (k === K.autoLane) return send({ t: 'autoSpawn', on: command.auto, lane: nextAutoLane(command.lane) });
+    if (wave >= 0) return send({ t: 'wave', lane: wave });
+    if (k === K.beacon) return send({ t: 'beacon' });
+  }
   if (k === 'l') learning = !learning && (meIn(cur)?.points ?? 0) > 0;
   else if (k === 'a') {
     attackMode = true;
@@ -446,6 +472,9 @@ function frame(now: number): void {
   minimap.draw(units, meIn(cur)?.team ?? 0, meIn(cur)?.hero ?? null, world.fogShown, [world.groundAt(0, 0), world.groundAt(w, 0), world.groundAt(w, h), world.groundAt(0, h)]);
   hud.aiming = aiming;
   hud.atShop = atShop();
+  hud.inBase = inBase();
+  const home = bridge.map.spawns[bridge.team];
+  world.zone = meIn(cur)?.command && home ? { x: home.x, z: home.z, r: RULES.commander.baseRadius, inside: hud.inBase } : null;
   hud.learning = learning;
   hud.update(dt, meIn(cur), cur.units.find((u) => u.id === meIn(cur)?.hero), cur.tick);
 

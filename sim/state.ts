@@ -34,7 +34,7 @@ export interface State {
   viewer?: Team;
 }
 
-export const STATE_VERSION = 6;
+export const STATE_VERSION = 7;
 
 /** What a bot remembers between decisions. */
 export interface BotState {
@@ -143,8 +143,13 @@ export interface Unit {
 
   /** Heroes: their level. 0 for everything else. */
   level: number;
-  /** Creeps: health and damage multiplier (waves grow stronger as the match goes on). 1 for everything else. */
+  /** Creeps: health and damage multiplier. 1 for everything else. */
   power: number;
+  /** Creeps: extra health and damage multipliers (Reinforced waves). Absent: 1. */
+  hpMul?: number;
+  dmgMul?: number;
+  /** The player whose beacon called it, if any. */
+  by?: PlayerId;
   /** Heroes: what their player's items add (see sim/items.ts). Absent: nothing. */
   gear?: Gear;
   mana: number;

@@ -31,7 +31,7 @@ const grown = (u: Unit, base: number, per: number): number => base + per * Math.
 
 export function maxHp(u: Unit): number {
   const def = unitDef(u.kind);
-  return def.hero ? grown(u, def.hp, def.hero.growth.hp) + (u.gear?.hp ?? 0) : (def.hpByTier?.[u.tier - 1] ?? def.hp) * u.power;
+  return def.hero ? grown(u, def.hp, def.hero.growth.hp) + (u.gear?.hp ?? 0) : (def.hpByTier?.[u.tier - 1] ?? def.hp) * u.power * (u.hpMul ?? 1);
 }
 
 export function maxMana(u: Unit): number {
@@ -66,7 +66,7 @@ export function attackDamage(u: Unit, target?: Unit): number {
   const base = vsHero !== undefined && target && unitDef(target.kind).category === 'hero' ? vsHero : (def.attack?.damage ?? 0);
   if (def.hero) return plusBuffs(u, 'damage', grown(u, base, def.hero.growth.damage) + (u.gear?.damage ?? 0));
   const siege = target && def.category === 'creep' && u.owner === null && unitDef(target.kind).category === 'structure' ? RULES.mobsVsStructures : 1;
-  return plusBuffs(u, 'damage', base * u.power * siege);
+  return plusBuffs(u, 'damage', base * u.power * (u.dmgMul ?? 1) * siege);
 }
 
 export function armor(u: Unit): number {

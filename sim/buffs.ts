@@ -115,6 +115,8 @@ export const BUFFS = {
   quickdraw: { stats: { attackSpeed: (b) => b.value } },
   jotunsFrost: { stats: { damage: () => RULES.bossReward.damage, armor: () => RULES.bossReward.armor, regen: () => RULES.bossReward.regen } },
   bulwark: { stats: { armor: (b) => b.value } },
+  /** A Bastion's mobs: a little armor, for life. */
+  fortified: { stats: { armor: (b) => b.value } },
   burn: {
     onTick(ctx, u, b, env) {
       env.dealDamage(ctx, { id: b.src, owner: b.owner }, u, b.value * ctx.dt, 'magic', true);

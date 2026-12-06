@@ -2,9 +2,12 @@
 
 import { buybackCost, RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
-import { NEUTRAL, TICK_RATE, type PlayerState, type Team } from '../shared/protocol';
+import { NEUTRAL, TICK_RATE, type PlayerId, type PlayerState, type Team } from '../shared/protocol';
 import { rngRange } from '../shared/rng';
 import { refreshGear } from './items';
+import { addBuff } from './buffs';
+import { commanderOf } from './roles';
+import type { Unit } from './state';
 import { spawnUnit } from './units';
 import type { Ctx } from './world';
 
@@ -15,40 +18,70 @@ export const isWaveTick = (tick: number): boolean => tick >= FIRST && (tick - FI
 /** The tick of the next wave at or after `tick`. */
 export const nextWaveTick = (tick: number): number => (tick <= FIRST ? FIRST : FIRST + Math.ceil((tick - FIRST) / EVERY) * EVERY);
 
+/**
+ * Timed waves: every `waveInterval`, five mobs down every lane, for each side
+ * that has no Commander (one-on-one and practice). A side with a Commander
+ * gets the waves it buys (see commander.ts).
+ */
 export function spawnWaves(ctx: Ctx): void {
   const { state } = ctx;
   if (!isWaveTick(state.tick)) return;
-  state.map.lanes.forEach((lane, li) => {
+  state.map.lanes.forEach((_, li) => {
     for (const team of [0, 1] as Team[]) {
-      const kinds: readonly string[] = RULES.wave;
-      const pts = lane.pts, n = pts.length / 2;
-      // Team 0 walks the lane forward from its start, team 1 backward from its end.
-      const dir = team === 0 ? 1 : -1;
-      const s = state.map.spawns[team]!;
-      // The waypoint nearest the spawn, then the column forms up behind it.
-      let i0 = 0, best = Infinity;
-      for (let i = 0; i < n; i++) {
-        const d = Math.hypot(pts[2 * i]! - s.x, pts[2 * i + 1]! - s.z);
-        if (d < best) {
-          best = d;
-          i0 = i;
-        }
-      }
-      const back = Math.max(0, Math.min(n - 1, i0 - dir));
-      const bx = pts[2 * back]! - s.x, bz = pts[2 * back + 1]! - s.z, bl = Math.hypot(bx, bz) || 1;
-      kinds.forEach((kind, k) => {
-        const off = rngRange(state.rng, -0.9, 0.9);
-        spawnUnit(state, {
-          kind,
-          team,
-          x: s.x + (bx / bl) * k * 0.9,
-          z: s.z + (bz / bl) * k * 0.9,
-          facing: Math.atan2(-bx, -bz),
-          orders: [{ t: 'lane', lane: li, dir, i: Math.max(0, Math.min(n - 1, i0 + dir)), off }],
-        }, ctx.events);
-      });
+      if (commanderOf(state, team)) continue;
+      sendColumn(ctx, team, li, RULES.wave.length);
     }
   });
+}
+
+/** Extra for each mob of a column: Reinforced waves, Fortified armor, who called them. */
+export interface ColumnExtra {
+  hpMul?: number;
+  dmgMul?: number;
+  armor?: number;
+  by?: PlayerId;
+  /** Start here (a beacon), not at the base: join the lane at its nearest waypoint. */
+  at?: { x: number; z: number };
+}
+
+/** Send `count` mobs down lane `li` for `team`, forming up in a column. */
+export function sendColumn(ctx: Ctx, team: Team, li: number, count: number, extra: ColumnExtra = {}): Unit[] {
+  const { state } = ctx;
+  const lane = state.map.lanes[li];
+  if (!lane) return [];
+  const pts = lane.pts, n = pts.length / 2;
+  // Team 0 walks the lane forward from its start, team 1 backward from its end.
+  const dir = team === 0 ? 1 : -1;
+  const s = extra.at ?? state.map.spawns[team]!;
+  // The waypoint nearest the start, then the column forms up behind it.
+  let i0 = 0, best = Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = Math.hypot(pts[2 * i]! - s.x, pts[2 * i + 1]! - s.z);
+    if (d < best) {
+      best = d;
+      i0 = i;
+    }
+  }
+  const back = Math.max(0, Math.min(n - 1, i0 - dir));
+  const bx = pts[2 * back]! - s.x, bz = pts[2 * back + 1]! - s.z, bl = Math.hypot(bx, bz) || 1;
+  const out: Unit[] = [];
+  for (let k = 0; k < count; k++) {
+    const off = rngRange(state.rng, -0.9, 0.9);
+    const u = spawnUnit(state, {
+      kind: 'footman',
+      team,
+      x: s.x + (bx / bl) * k * 0.9,
+      z: s.z + (bz / bl) * k * 0.9,
+      facing: Math.atan2(-bx, -bz),
+      orders: [{ t: 'lane', lane: li, dir, i: Math.max(0, Math.min(n - 1, i0 + dir)), off }],
+      ...(extra.hpMul ? { hpMul: extra.hpMul } : {}),
+      ...(extra.dmgMul ? { dmgMul: extra.dmgMul } : {}),
+      ...(extra.by !== undefined ? { by: extra.by } : {}),
+    }, ctx.events);
+    if (extra.armor) addBuff(ctx, u, { key: 'fortified', src: { id: u.id, owner: null }, duration: 1e6, value: extra.armor });
+    out.push(u);
+  }
+  return out;
 }
 
 const CAMPS_FIRST = Math.round(RULES.firstCamps * TICK_RATE);
