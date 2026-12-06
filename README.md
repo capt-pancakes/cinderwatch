@@ -29,8 +29,9 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | Path | Contents |
 | --- | --- |
 | `shared/` | Code both sides use: math, seeded random numbers, noise, unit stats (`data/`), maps and the navigation grid (`map/`), and `protocol.ts`, the commands, events and snapshots that pass between them |
-| `sim/` | The backend: all game logic, as a fixed 30 Hz simulation. `systems/` holds commands, unit behaviour, movement, physics, buffs and the boss's turn; buffs are defined in `buffs.ts`, ability casts in `abilities.ts` and passives in `passives.ts`; `nav.ts` is the pathfinder; `harness.ts` runs scripted matches headless |
-| `client/` | The frontend: input and HUD (`main.ts`), the link to the backend (`bridge.ts`, `sim.worker.ts`), and the renderer (`engine/world.ts`, driving the legacy rendering code forked into `engine/legacy/`) |
+| `sim/` | The backend: all game logic, as a fixed 30 Hz simulation. `systems/` holds commands, unit behaviour, movement, physics, buffs and the boss's turn; buffs are defined in `buffs.ts`, ability casts in `abilities.ts` and passives in `passives.ts`; the bots are in `bots/`; `nav.ts` is the pathfinder; `harness.ts` runs scripted matches headless |
+| `server/` | The game server: a `Room` (one match: the sim, its seats and connections) behind a WebSocket endpoint (`server.ts`). `npm run server` starts one |
+| `client/` | The frontend: input and HUD (`main.ts`), the link to the backend (`bridge.ts`: in the page, in a worker, or to a server), prediction for your own hero (`predict.ts`), and the renderer (`engine/world.ts` and the look tables beside it: `rigs.ts`, `spells.ts`, `buffs.ts`, `projectiles.ts`, over the effects helpers in `fx.ts`; they drive the legacy rendering code forked into `engine/legacy/`) |
 | `tools/` | Development scripts |
 | `legacy/` | The original game and its build tools |
 | `docs/` | The plan |
