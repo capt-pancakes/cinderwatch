@@ -62,6 +62,13 @@ bridge.onTick((snap, events) => {
   for (const e of events) {
     world.event(e);
     if (e.t === 'rejected' && e.player === 0) hud.toast(e.reason);
+    if (e.t === 'boss') {
+      const ours = e.team === me?.team;
+      if (e.action === 'spawn') hud.announce('The Frost Jotun wakes in the river', '#9ec4ff');
+      else if (e.team === undefined) hud.announce('The Frost Jotun has fallen', '#9ec4ff');
+      else hud.announce(ours ? `Your side slew the Frost Jotun: +${RULES.bossReward.gold} gold, and Jotun's Frost` : 'The enemy slew the Frost Jotun', ours ? '#9be07a' : '#e0603a');
+      minimap.ping(e.x, e.z);
+    }
     if (e.t === 'item' && e.player === 0) {
       const h = snap.units.find((u) => u.id === me?.hero);
       world.itemFx(e.action, h, e.item === 'clarity' ? [0.5, 0.9, 2] : [0.5, 1.6, 0.6]);

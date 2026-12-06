@@ -5,6 +5,7 @@
 // The priorities, highest first:
 //   1. go home to heal when low (and stay until healed)
 //   2. fight an enemy hero when the fight looks winnable
+//      (or help a teammate fighting the boss)
 //   3. get out of an enemy tower's reach when nothing else is taking its shots
 //      (or finish the tower, if it's nearly down and nothing can stop us)
 //   4. step back from creeps that would wear it down
@@ -27,6 +28,7 @@ import type { Command, CommandEnvelope, PlayerId, PlayerState } from '../shared/
 import { TICK_RATE } from '../shared/protocol';
 import { rngChance, rngCreate, rngInt } from '../shared/rng';
 import { canLevel } from './abilities';
+import { BOSS } from './boss';
 import { atShop } from './items';
 import type { BotState, Unit } from './state';
 import { armor, attackDamage, attackInterval, isDisabled, maxHp, maxMana, moveSpeed } from './stats';
@@ -141,6 +143,10 @@ function decide(ctx: Ctx, b: BotState, p: PlayerState, t: BotTuning): Command[] 
   const foe = fightTarget(v);
   if (foe) return act(spell(v, 'fight', foe) ?? kite(v, foe) ?? { t: 'attack', unit: me.id, target: foe.id });
 
+  // 2b. A teammate is fighting the boss: go and help.
+  const boss = bossFight(v);
+  if (boss) return act(spell(v, 'fight', boss) ?? { t: 'attack', unit: me.id, target: boss.id });
+
   // 3. Out of reach of a tower that would shoot us, unless we can bring it down first.
   const tower = threateningTower(v);
   if (tower) {
@@ -235,6 +241,23 @@ function drink(p: PlayerState, me: Unit): Command[] {
   if (s >= 0 && !has('salve') && me.hp / maxHp(me) < 0.55) out.push({ t: 'use', unit: me.id, slot: s });
   if (c >= 0 && !has('clarity') && maxMana(me) > 0 && me.mana / maxMana(me) < 0.4) out.push({ t: 'use', unit: me.id, slot: c });
   return out;
+}
+
+/** How far a bot will walk to help a teammate fight the boss. */
+const BOSS_HELP = 30;
+
+/** The boss, if a teammate is fighting it near enough to join, and we're fit to. */
+function bossFight(v: View): Unit | undefined {
+  const { ctx, me } = v;
+  if (me.hp / maxHp(me) < v.t.retreatHp + 0.2) return undefined;
+  for (const p of ctx.state.players) {
+    if (p.team !== me.team || p.hero === null || p.hero === me.id) continue;
+    const ally = findLive(ctx.state, p.hero), o = ally?.orders[0];
+    if (!ally || o?.t !== 'attack' || Math.hypot(ally.x - me.x, ally.z - me.z) > BOSS_HELP) continue;
+    const boss = findLive(ctx.state, o.target);
+    if (boss?.kind === BOSS && seen(ctx, me.team, boss)) return boss;
+  }
+  return undefined;
 }
 
 /** Spend skill points: the ultimate whenever possible, otherwise the lowest-levelled basic ability. */

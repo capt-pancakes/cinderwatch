@@ -25,6 +25,9 @@ export class Minimap {
   private fogCanvas: HTMLCanvasElement | null = null;
   private fogImage: ImageData | null = null;
   private readonly scale: number;
+  /** Rings that grow and fade where something happened: [x, z, seconds left]. */
+  private pings: [number, number, number][] = [];
+  private last = performance.now();
   private readonly half: number;
 
   constructor(private readonly map: MapSpec, actions: MinimapActions) {
@@ -66,6 +69,11 @@ export class Minimap {
     });
   }
 
+  /** Draw the eye to a spot for a few seconds. */
+  ping(x: number, z: number): void {
+    this.pings.push([x, z, 3]);
+  }
+
   private px(x: number): number {
     return (x + this.half) * this.scale;
   }
@@ -100,6 +108,22 @@ export class Minimap {
     g.strokeStyle = COL.camp;
     g.lineWidth = Math.max(1, s * 0.6);
     for (const c2 of m.camps ?? []) {
+      if (c2.size === 'boss') {
+        // The boss pit: an icy diamond.
+        const x = this.px(c2.x), z = this.pz(c2.z), r = 3.4 * s;
+        g.fillStyle = 'rgba(120,170,255,0.35)';
+        g.strokeStyle = '#9ec4ff';
+        g.beginPath();
+        g.moveTo(x, z - r);
+        g.lineTo(x + r, z);
+        g.lineTo(x, z + r);
+        g.lineTo(x - r, z);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.strokeStyle = COL.camp;
+        continue;
+      }
       g.beginPath();
       g.arc(this.px(c2.x), this.pz(c2.z), 2.2 * s, 0, Math.PI * 2);
       g.stroke();
@@ -169,6 +193,19 @@ export class Minimap {
       g.strokeStyle = u.id === me ? '#ffffff' : 'rgba(0,0,0,0.85)';
       g.stroke();
     }
+
+    const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    for (const p of this.pings) {
+      p[2] -= dt;
+      const k = 1 - (p[2] % 1);
+      g.strokeStyle = `rgba(158,196,255,${(1 - k) * Math.min(1, p[2])})`;
+      g.lineWidth = Math.max(1.5, s * 0.5);
+      g.beginPath();
+      g.arc(this.px(p[0]), this.pz(p[1]), (2 + k * 8) * s, 0, Math.PI * 2);
+      g.stroke();
+    }
+    this.pings = this.pings.filter((p) => p[2] > 0);
 
     if (view.every((p) => p)) {
       g.strokeStyle = COL.view;

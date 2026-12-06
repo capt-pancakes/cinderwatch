@@ -9,6 +9,7 @@
 //   charge   charging along (vx, vz), hitting enemies on the way; can't act meanwhile
 //   salve    heals `value` health per second (Healing Salve)
 //   clarity  restores `value` mana per second (Clarity Draught)
+//   jotunsFrost  the boss's reward: more damage, armor and regen (RULES.bossReward; see stats.ts)
 
 import { isBlocked } from '../shared/map/grid';
 import { TICK_RATE } from '../shared/protocol';

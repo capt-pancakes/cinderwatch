@@ -4,6 +4,7 @@
 // casts) -> buffs (burns, throws, expiry) -> delayed spells land ->
 // projectiles fly -> units push apart -> regeneration -> the dead are removed.
 
+import { bossStomps, firstBossTick, spawnBoss } from './boss';
 import type { MapSpec } from '../shared/map/spec';
 import type { CommandEnvelope, EntityId, PlayerId, SimEvent, Snapshot, Team, UnitState } from '../shared/protocol';
 import { TICK } from '../shared/protocol';
@@ -84,8 +85,10 @@ export function createSim(config: SimConfig): Sim {
     effects: [],
     bots: botLanes(config).map(([p, lane]) => newBot(config.seed, p.id, p.bot!, lane)),
     winner: null,
+    bossAt: null,
     ...(config.viewer === undefined ? {} : { viewer: config.viewer }),
   };
+  state.bossAt = firstBossTick(state);
   // Spawn events before tick 1 aren't reported: the first snapshot shows the units.
   const world = buildWorld(state.map);
   const ctx = makeCtx(state, world);
@@ -182,7 +185,7 @@ function wrap(state: State, world: World): Sim {
       case 'impact': return known(e.src) || at(e.x, e.z) || !!e.ids?.some(known);
       case 'gold': return state.players.find((p) => p.id === e.player)?.team === viewer;
       case 'item': return state.players.find((p) => p.id === e.player)?.team === viewer;
-      case 'rejected': case 'victory': return true;
+      case 'rejected': case 'victory': case 'boss': return true;
     }
   };
 
@@ -199,9 +202,11 @@ function wrap(state: State, world: World): Sim {
         for (const env of commands) applyCommand(ctx, env);
         spawnWaves(ctx);
         spawnCamps(ctx);
+        spawnBoss(ctx);
         respawnHeroes(ctx);
         auras(ctx);
         updateUnits(ctx);
+        bossStomps(ctx);
         updateBuffs(ctx);
         landEffects(ctx);
         updateProjectiles(ctx);

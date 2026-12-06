@@ -5,6 +5,9 @@ import { RULES } from '../shared/data/rules';
 import { unitDef } from '../shared/data/units';
 import type { Unit } from './state';
 
+/** 1 while the hero carries the boss's reward (Jotun's Frost), else 0. */
+const frost = (u: Unit): number => (u.buffs.some((b) => b.key === 'jotunsFrost') ? 1 : 0);
+
 const grown = (u: Unit, base: number, per: number): number => base + per * Math.max(0, u.level - 1);
 
 export function maxHp(u: Unit): number {
@@ -19,7 +22,7 @@ export function maxMana(u: Unit): number {
 
 export function hpRegen(u: Unit): number {
   const def = unitDef(u.kind);
-  return def.hero ? grown(u, def.regen, def.hero.growth.regen) + (u.gear?.regen ?? 0) : def.regen;
+  return def.hero ? grown(u, def.regen, def.hero.growth.regen) + (u.gear?.regen ?? 0) + frost(u) * RULES.bossReward.regen : def.regen;
 }
 
 export function manaRegen(u: Unit): number {
@@ -40,14 +43,14 @@ export const spellAmp = (u: Unit): number => 1 + (u.gear?.spellAmp ?? 0);
 /** Damage per blow; against `target` if given (creeps do less to structures). */
 export function attackDamage(u: Unit, target?: Unit): number {
   const def = unitDef(u.kind), base = def.attack?.damage ?? 0;
-  if (def.hero) return grown(u, base, def.hero.growth.damage) + (u.gear?.damage ?? 0);
+  if (def.hero) return grown(u, base, def.hero.growth.damage) + (u.gear?.damage ?? 0) + frost(u) * RULES.bossReward.damage;
   const siege = target && def.category === 'creep' && unitDef(target.kind).category === 'structure' ? RULES.creepVsStructure : 1;
   return base * u.power * siege;
 }
 
 export function armor(u: Unit): number {
   const def = unitDef(u.kind);
-  let a = def.hero ? grown(u, def.armor, def.hero.growth.armor) + (u.gear?.armor ?? 0) : def.armor;
+  let a = def.hero ? grown(u, def.armor, def.hero.growth.armor) + (u.gear?.armor ?? 0) + frost(u) * RULES.bossReward.armor : def.armor;
   for (const b of u.buffs) if (b.key === 'bulwark') a += b.value;
   return a;
 }

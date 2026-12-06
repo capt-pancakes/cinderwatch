@@ -28,11 +28,13 @@ export interface State {
   /** The bot players' private state, in player order. See sim/bots.ts. */
   bots: BotState[];
   winner: Team | null;
+  /** The tick the boss next wakes, or null while it is up (or the map has no pit). */
+  bossAt: number | null;
   /** Whose fog the snapshots respect (SimConfig.viewer); absent: no fog. */
   viewer?: Team;
 }
 
-export const STATE_VERSION = 5;
+export const STATE_VERSION = 6;
 
 /** What a bot remembers between decisions. */
 export interface BotState {
@@ -149,6 +151,8 @@ export interface Unit {
   buffs: Buff[];
   /** Time left before the cast in progress goes off; 0 when not casting. */
   castT: number;
+  /** The boss: the tick of its next stomp, while it fights. */
+  stompAt?: number;
   /** Summons vanish on this tick. */
   expiresAt: number | null;
 

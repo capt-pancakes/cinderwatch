@@ -17,7 +17,7 @@ export const RULES = {
   /** Creeps hit structures for this fraction of their damage: taking a tower takes a hero. */
   creepVsStructure: 0.5,
   /** Jungle camps: who lives in each size of camp. */
-  camps: { small: ['wolf', 'wolf'], medium: ['spider', 'spider', 'spider'], large: ['golem', 'spider', 'spider'] },
+  camps: { small: ['wolf', 'wolf'], medium: ['spider', 'spider', 'spider'], large: ['golem', 'spider', 'spider'], boss: ['jotun'] },
   /** Camps first fill at this time (seconds), then empty ones refill every `campRespawn`... */
   firstCamps: 30,
   campRespawn: 60,
@@ -26,6 +26,19 @@ export const RULES = {
   /** Neutrals give up a chase this far from their camp, and heal this fraction of max health a second walking back. */
   campLeash: 9,
   campHeal: 0.15,
+  /**
+   * The Frost Jotun, the boss in the river pit: it first wakes at `bossFirst`
+   * seconds, and again `bossRespawn` seconds after it falls. Every `stomp.every`
+   * seconds in a fight it stomps, stunning and hurting everything near it.
+   */
+  bossFirst: 240,
+  bossRespawn: 240,
+  stomp: { every: 7, windup: 3, radius: 3.6, damage: 90, stun: 1.4 },
+  /**
+   * Slaying it: every player on the killing side gets `gold`, and every hero
+   * of that side alive then gets the Jotun's Frost buff for `duration` seconds.
+   */
+  bossReward: { gold: 150, duration: 150, damage: 15, armor: 4, regen: 5 },
   /** Seconds a dead hero waits before reappearing at its base, plus `respawnPerLevel` for each hero level. */
   respawn: 6,
   respawnPerLevel: 3,

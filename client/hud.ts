@@ -60,6 +60,8 @@ export class Hud {
   private readonly tip = el('div', 'hud-tip');
   private readonly toastEl = el('div', 'hud-toast');
   private readonly banner = el('div', 'hud-banner');
+  private readonly news = el('div', 'hud-news');
+  private newsT = 0;
   private readonly gold: HTMLElement;
   private readonly bag: { root: HTMLButtonElement; name: HTMLElement; charges: HTMLElement }[] = [];
   private readonly shopBtn: HTMLButtonElement;
@@ -78,7 +80,7 @@ export class Hud {
   learning = false;
 
   constructor(private readonly on: HudHandlers) {
-    document.body.append(this.root, this.shop, this.tip, this.toastEl, this.banner);
+    document.body.append(this.root, this.shop, this.tip, this.toastEl, this.banner, this.news);
     const bar = el('div', 'hud-bar', this.root);
 
     this.portrait = el('div', 'hud-portrait', bar);
@@ -201,6 +203,13 @@ export class Hud {
     this.toastT = 1.6;
   }
 
+  /** News for everyone (the boss woke, or fell), across the top for a few seconds. */
+  announce(text: string, color: string): void {
+    this.news.textContent = text;
+    this.news.style.color = color;
+    this.newsT = 5;
+  }
+
   /** A big line across the middle (victory, defeat), or '' to clear. */
   setBanner(text: string): void {
     this.banner.textContent = text;
@@ -210,6 +219,8 @@ export class Hud {
   update(dt: number, p: PlayerState | undefined, hero: UnitState | undefined, tick: number): void {
     this.toastT -= dt;
     this.toastEl.style.opacity = String(Math.max(0, Math.min(1, this.toastT * 2)));
+    this.newsT -= dt;
+    this.news.style.opacity = String(Math.max(0, Math.min(1, this.newsT)));
     this.last = { p, hero };
     if (!p?.heroKind) {
       this.root.style.display = 'none';

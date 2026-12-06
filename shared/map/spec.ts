@@ -39,7 +39,8 @@ export interface StructureSpec {
   lane?: number;
 }
 
-export type CampSize = 'small' | 'medium' | 'large';
+/** 'boss': the Frost Jotun's pit, an objective for either side (see sim/boss.ts). */
+export type CampSize = 'small' | 'medium' | 'large' | 'boss';
 
 /** A jungle camp: where its neutral monsters stand and come back to. */
 export interface CampSpec {

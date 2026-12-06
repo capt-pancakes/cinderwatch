@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { createLegacyEngine, type LegacyEngine } from 'virtual:legacy-engine';
 import { abilityDef, ABILITIES } from '../../shared/data/abilities';
+import { RULES } from '../../shared/data/rules';
 import { unitDef } from '../../shared/data/units';
 import type { MapSpec } from '../../shared/map/spec';
 import { NEUTRAL, type EntityId, type FogState, type SimEvent, type Team, type UnitState, type UnitTeam } from '../../shared/protocol';
@@ -117,6 +118,8 @@ const BEASTS: Record<string, { scale: number; eye: Eye; glow: Rgb; tint: number[
   wolf: { scale: 1.25, eye: [0.05, 0.27, 0.63, 0.04], glow: [3.4, 2.6, 0.3], tint: [0.8, 0.8, 0.9], death: 'fur', top: 1.15 },
   spider: { scale: 1.9, eye: [0.05, 0.055, 0.19, 0.035], glow: [3.4, 0.3, 0.2], tint: [0.6, 0.55, 0.6], death: 'bug', top: 0.95 },
   golem: { scale: 1.6, eye: [0.04, 0.1, 0.17, 0.05], glow: [3.2, 2.6, 1.6], tint: null, death: 'rock', top: 2.1 },
+  // The boss: the bestiary's Frost Jotun, an ogre with an ice club. Shatters like ice.
+  jotun: { scale: 3.4, eye: [0.055, 0.125, 0.15, 0.06], glow: [0.8, 2.4, 4], tint: [0.75, 1.0, 2.6], death: 'rock', top: 4.6 },
 };
 
 export class World {
@@ -232,6 +235,8 @@ export class World {
       }
     } else if (e.t === 'gold') {
       E.sfx('coin', e.x, e.z, 0.7, E.rnd());
+    } else if (e.t === 'boss') {
+      E.sfx(e.action === 'spawn' ? 'roar' : 'bossDie', E.CAM.x, E.CAM.z, 1, e.action === 'spawn' ? 0.2 : 1);
     } else if (e.t === 'victory') {
       E.sfx(e.team === 0 ? 'hornBoss' : 'beaconOut', E.CAM.x, E.CAM.z, 1);
     }
@@ -389,7 +394,7 @@ export class World {
       this.bars.push({
         x: u.x, y: this.heightAt(u.x, u.z) + top, z: u.z,
         frac: Math.max(0, u.hp / u.hpMax), team: u.team,
-        hero: def.category === 'hero', structure: def.category === 'structure',
+        hero: def.category === 'hero', structure: def.category === 'structure' || u.kind === 'jotun',
         invulnerable: u.invulnerable, full: u.hp >= u.hpMax,
       });
     }
@@ -472,7 +477,8 @@ export class World {
     const e: Rig = { x: u.x, y: 0, z: u.z, yaw: u.facing, ph: E.rnd() * 6, mv: 0, atk: -1, flash: 0, flinch: 0, scale: 0.9, tint: null, weapon: null, wScale: 1, shield: null };
     const beast = BEASTS[u.kind];
     if (beast) {
-      Object.assign(e, { scale: beast.scale, tint: beast.tint, heavy: u.kind === 'golem' });
+      Object.assign(e, { scale: beast.scale, tint: beast.tint, heavy: u.kind === 'golem' || u.kind === 'jotun' });
+      if (u.kind === 'jotun') Object.assign(e, { weapon: I.iceclub, wScale: 1.3 });
     } else if (u.kind === 'stormcaller') {
       Object.assign(e, { scale: 1.16, weapon: I.staff, wScale: 1.1, staff: true, hood: true, robe: true, tint: [0.86, 0.95, 1.18] });
     } else if (hero) {
@@ -547,6 +553,7 @@ export class World {
     if (v.kind === 'wolf') return E.rigWolf(e);
     if (v.kind === 'spider') return E.rigSpider(e);
     if (v.kind === 'golem') return E.rigHuman(E.KIT.golem, E.SPEC.golem, e);
+    if (v.kind === 'jotun') return E.rigHuman(E.KIT.ogre, E.SPEC.ogre, e);
     return v.team === 0 ? E.rigHuman(E.KIT.foot, E.SPEC.foot, e) : E.rigHuman(E.KIT.skel, E.SPEC.skel, e);
   }
 
@@ -700,6 +707,17 @@ export class World {
       for (let i = 0; i < 18; i++) E.fxEmbers(e.x + E.rr(-1.5, 1.5), y + 0.3, e.z + E.rr(-1.5, 1.5), 2, 0.4);
       E.FX.shake = Math.min(1.4, E.FX.shake + 0.5);
       E.sfx('explode', e.x, e.z, 1.2, 0);
+    } else if (e.ability === 'stomp') {
+      // The boss's stomp: a ring of frost the width of its reach, and the ground shakes.
+      const r = RULES.stomp.radius * 2.2;
+      E.fxTimed(4, e.x, y + 0.08, e.z, r, r, 0.7, 1.5, 3, 0.9, 1.0, { ground: true });
+      E.fxDust(e.x, y + 0.1, e.z, 14, 1.8, { speed: 3.4 });
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2;
+        E.fxPart(e.x + Math.cos(a) * 1.2, y + 0.2, e.z + Math.sin(a) * 1.2, Math.cos(a) * 4, E.rr(0.5, 1.6), Math.sin(a) * 4, E.rr(0.4, 0.8), 0.06, 1, 1.7, 2.8, { drag: 2.5 });
+      }
+      E.FX.shake = Math.min(1.4, E.FX.shake + 0.7);
+      E.sfx('bossStep', e.x, e.z, 1.2, 1);
     } else if (e.ability === 'charge') {
       E.fxDust(e.x, y + 0.1, e.z, 8, 1.2, { speed: 2.6 });
       E.FX.shake = Math.min(1, E.FX.shake + 0.2);
@@ -712,7 +730,7 @@ export class World {
     if (v.kind === 'guard') return [1.2, 1.08, 0.82];
     if (v.hero) return [1.08, 1, 0.9];
     if (v.kind === 'archer' && v.team === 0) return [1, 0.9, 0.7];
-    return null;
+    return BEASTS[v.kind]?.tint ?? null;
   }
 
   /** What a unit's buffs look like. */
@@ -739,6 +757,12 @@ export class World {
       const k = 0.75 + 0.25 * Math.sin(this.t * 5 + u.id);
       E.FX.add.push(u.x, y + 0.85 * sc, u.z, 1.9 * sc, 2.1 * sc, 0, 0, 0.9 * k, 0.8 * k, 0.4 * k, 0.32, 2, 0, 0, 0);
       E.FX.add.push(u.x, y + 0.06, u.z, 1.4, 1.4, 0, 0, 1.6, 1.3, 0.5, 0.35, 4, 0, 0.52, 1);
+    }
+    if (b.includes('jotunsFrost')) {
+      // The boss's reward: an icy glow at the feet, and frost drifting up.
+      const k = 0.8 + 0.2 * Math.sin(this.t * 3 + u.id);
+      E.FX.add.push(u.x, y + 0.05, u.z, 1.5 * k, 1.5 * k, 0, 0, 0.5, 1.1, 2.2, 0.3, 4, 0, 0.52, 1);
+      if (E.rnd() < dt * 10) E.fxPart(u.x + E.rr(-0.35, 0.35), y + E.rr(0.1, 0.6), u.z + E.rr(-0.35, 0.35), 0, E.rr(0.5, 1.4), 0, E.rr(0.5, 1), 0.04, 0.9, 1.6, 2.6, { drag: 1 });
     }
     if (b.includes('bulwark')) E.FX.add.push(u.x, y + 0.05, u.z, 1.1, 1.1, 0, 0, 1.2, 0.9, 0.35, 0.18, 4, 0, 0.52, 1);
     if ((b.includes('knock') || b.includes('charge')) && E.rnd() < dt * 30) E.fxDust(u.x, y + 0.1, u.z, 1, 0.5, { a: 0.4 });

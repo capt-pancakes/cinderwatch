@@ -64,7 +64,7 @@ export function spawnCamps(ctx: Ctx): void {
   const { state } = ctx, camps = state.map.camps;
   if (!camps?.length || state.tick < CAMPS_FIRST || (state.tick - CAMPS_FIRST) % CAMPS_EVERY !== 0) return;
   camps.forEach((c, i) => {
-    if (state.units.some((u) => !u.dead && u.camp === i)) return;
+    if (c.size === 'boss' || state.units.some((u) => !u.dead && u.camp === i)) return;
     if (state.units.some((u) => !u.dead && u.team !== NEUTRAL && unitDef(u.kind).category !== 'structure' && Math.hypot(u.x - c.x, u.z - c.z) < RULES.campBlock)) return;
     const kinds = RULES.camps[c.size];
     kinds.forEach((kind, k) => {

@@ -376,6 +376,18 @@ Part 1, items and the shop, is done:
 - **Frontend:** gold and a six-slot bag sit beside the ability bar. `1`–`6` or a click uses an item, and right-click sells it. `B` or the Shop button opens the shop, which greys out what you can't buy and says when you need to go home. Hovering an item shows what it does.
 - **Simulated 3v3 bot games** end in 28–48 minutes, and every bot finishes its build.
 
+Part 2, the boss, is done:
+- **The Frost Jotun** (from the bestiary) sleeps in a pit by the river, between mid and the bottom lane. The pit is on the x = z diagonal, so it is exactly as far from one base as from the other. The forest has a matching empty clearing on the other side, to keep the map symmetric.
+- **It wakes at 4:00**, and again 4 minutes after it falls. Every player hears of it, fog or not. It has 4,200 health and 6 armor, and hits for 72. Like the camps, it never starts a fight and gives up beyond 9 units from its pit.
+- **Every 7 s of a fight it stomps** (the first comes 3 s in): 90 magic damage and a 1.4 s stun to everything within 3.6. It takes two or three heroes, or one late in the game.
+- **The reward:** the killer gets 300 gold for the last hit. Every player on its side gets 150, and every hero of theirs alive gets Jotun's Frost for 150 s: +15 damage, +4 armor and +5 health regen.
+- **Bots** don't go for it alone. A bot joins a teammate fighting it within 30 units, if its health allows.
+- **Frontend:**
+  - The Jotun is drawn with the bestiary's ogre rig and ice club, tinted blue, with a big health bar.
+  - Its stomp throws a frost ring and shakes the camera.
+  - News of it waking or falling crosses the top of the screen, and the minimap pings the pit, which is drawn as an icy diamond.
+  - Heroes with Jotun's Frost glow pale blue.
+
 ### Later: Multiplayer
 - Run `sim/` on a Node server behind a `WebSocketBridge`.
 - Send snapshot diffs.

@@ -34,8 +34,13 @@ describe('the three-lane map', () => {
         expect(twin?.tier).toBe(s.tier);
         if (s.lane !== undefined) expect(twin?.lane).toBe(2 - s.lane);
       }
-      expect(map.camps).toHaveLength(6);
-      for (const c of map.camps!) expect(map.camps!.some((o) => o.size === c.size && Math.abs(o.x + c.x) < 1e-9 && Math.abs(o.z + c.z) < 1e-9)).toBe(true);
+      expect(map.camps).toHaveLength(7);
+      // One boss pit, on the river, as far from one base as from the other.
+      const pits = map.camps!.filter((c) => c.size === 'boss');
+      expect(pits).toHaveLength(1);
+      const [a, b] = map.spawns, pit = pits[0]!;
+      expect(Math.abs(Math.hypot(pit.x - a!.x, pit.z - a!.z) - Math.hypot(pit.x - b!.x, pit.z - b!.z))).toBeLessThan(1e-6);
+      for (const c of map.camps!) if (c.size !== 'boss') expect(map.camps!.some((o) => o.size === c.size && Math.abs(o.x + c.x) < 1e-9 && Math.abs(o.z + c.z) < 1e-9)).toBe(true);
 
       const g = buildNavGrid(map);
       const inCore = (x: number, z: number) => map.structures.some((s) => s.kind === 'core' && Math.hypot(x - s.x, z - s.z) < unitDef('core').radius + 1);
@@ -109,7 +114,7 @@ describe('jungle camps', () => {
     steps(sim, RULES.firstCamps - 0.5);
     expect(neutrals(sim)).toHaveLength(0);
     steps(sim, 1);
-    const sizes = mobaMap(3).camps!.map((c) => RULES.camps[c.size].length);
+    const sizes = mobaMap(3).camps!.filter((c) => c.size !== 'boss').map((c) => RULES.camps[c.size].length);
     expect(neutrals(sim)).toHaveLength(sizes.reduce((a, b) => a + b, 0));
     for (const u of neutrals(sim)) expect(unitDef(u.kind).category).toBe('neutral');
 

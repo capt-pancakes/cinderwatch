@@ -65,6 +65,8 @@ export type SimEvent =
   | { t: 'level'; id: EntityId; level: number }
   | { t: 'item'; player: PlayerId; item: string; action: 'buy' | 'sell' | 'use' }
   | { t: 'rejected'; player: PlayerId; reason: string }
+  /** The boss woke in its pit, or fell (to `team`). Everyone hears of it. */
+  | { t: 'boss'; action: 'spawn' | 'slain'; x: number; z: number; team?: Team }
   | { t: 'victory'; team: Team };
 
 // --------------------------------------------------------------- snapshots

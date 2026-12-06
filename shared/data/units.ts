@@ -110,6 +110,12 @@ export const UNITS = {
     hp: 1100, regen: 0, armor: 5, speed: 2.4, turnRate: 6, radius: 0.6, acquireRange: 0, bounty: 110, xp: 140,
     attack: { damage: 48, kind: 'physical', range: 0.6, windup: 0.5, backswing: 0.5, interval: 1.4 },
   },
+  /** The boss. It never starts a fight; see RULES.stomp and RULES.bossReward. */
+  jotun: {
+    name: 'Frost Jotun', category: 'neutral',
+    hp: 4200, regen: 0, armor: 6, speed: 2.6, turnRate: 5, radius: 1.0, acquireRange: 0, bounty: 300, xp: 500,
+    attack: { damage: 72, kind: 'physical', range: 0.8, windup: 0.6, backswing: 0.6, interval: 1.7 },
+  },
   tower: {
     name: 'Tower', category: 'structure',
     hp: 1300, regen: 0, armor: 5, speed: 0, turnRate: 1000, radius: 1.1, acquireRange: 7, bounty: 150, xp: 150,
