@@ -21,7 +21,7 @@ import { separate, updateProjectiles } from './systems/physics';
 import { updateUnits } from './systems/units';
 import { buildIndex } from './spatial';
 import { auras, freshAbilities, landEffects, tickHeroes } from './abilities';
-import { botCommands, newBot } from './bots';
+import { botCommands, newBot } from './bots/index';
 import { updateBuffs } from './buffs';
 import { maxHp, maxMana } from './stats';
 import { computeInvulnerable, expireSummons, regen, removeDead, spawnUnit, type UnitSpawn } from './units';
