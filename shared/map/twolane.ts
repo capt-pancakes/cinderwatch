@@ -2,54 +2,56 @@
 // per lane per side, a jungle between the lanes and the Frost Jotun's pit at
 // the centre.
 //
-// Team 0's base is at the top left (-x, +z... the same corners as the
-// three-lane map), team 1's at the bottom right. Both lanes run core to core,
-// bowing apart through the middle: lane 0 bows toward the top-left of the
-// board, lane 1 toward the bottom-right. Between them is the jungle, and the
-// river crosses both lanes at their midpoints.
+// The cores face each other across the map, team 0's on the left (-x), team
+// 1's on the right. Both lanes leave each core and fork at once: lane 0 turns
+// up (-z) and lane 1 down (+z), and they run side by side about 38 units
+// apart (some 12 seconds' walk straight across, longer through the trees)
+// before turning in to the enemy core. Picking a lane, or the jungle between
+// them, is a commitment: changing your mind costs real time. A river runs
+// across the middle, through the pit.
 //
-// The spec's sizes are scaled by 0.62 (our heroes walk at about 3.1 units a
-// second, its at 5.1): an 80-unit lane becomes about 64 here, and the jungle,
-// 35 wide at the middle, about 22. Like the other maps it is point-symmetric
-// through the centre: (x, z) -> (-x, -z) swaps the bases and maps lane 0 onto
-// lane 1 run backwards.
+// The spec asks for a 35-unit jungle (22 at our scale); we make it wider on
+// purpose, so that the choice of lane matters (see the adaptation doc). Like
+// the other maps it is point-symmetric through the centre: (x, z) -> (-x, -z)
+// swaps the bases and maps lane 0 onto lane 1 run backwards.
 
-import { rngCreate, rngRange, type RngState } from '../rng';
-import { polyAt, polyLength, polyNearest, type P2 } from './curve';
-import { flat, makeRiver, makeTrees, mirror, nearAny, smoothLane, type Geo } from './moba';
-import type { CampSize, CampSpec, MapSpec, StructureSpec } from './spec';
+import { fbm } from '../noise';
+import { rngCreate, rngFloat, rngRange, type RngState } from '../rng';
+import { catmull, polyAt, polyLength, polyNearest, relax, resample, segDist, type P2 } from './curve';
+import { flat, mirror, nearAny, smoothLane } from './moba';
+import type { CampSize, CampSpec, Circle, MapSpec, StructureSpec } from './spec';
 import { laneMap } from './lane';
 import { mobaMap } from './moba';
 
 const SIZE = 68;
 const W = SIZE / 2;
-/** Cores at (-BASE, +BASE) and (+BASE, -BASE): about 59 apart in a straight line. */
-const BASE = 21;
-/** How far each lane bows out from the straight line between the cores, at the middle. */
-const BOW = 11;
+/** Cores at (-CORE, 0) and (+CORE, 0). */
+const CORE = 27;
+/** The lanes' straight runs are at z = -SPREAD and z = +SPREAD. */
+const SPREAD = 19;
 /**
- * Towers stand this far along their lane from their own core: T3 (innermost),
- * T2, T1. The last stretch to the core is the shortest, and the outer towers
- * leave a tower-free stretch in the middle of the lane.
+ * Towers stand this far along their lane from their own core: T3 (innermost,
+ * guarding the fork), T2, T1. The last stretch to the core is the shortest,
+ * and the outer towers leave a tower-free stretch in the middle of the lane.
  */
-const TOWER_AT = [8, 15.5, 23];
+const TOWER_AT = [9, 19, 30];
 const LANE_CLEAR = 4;
 const RIVER_HALF = 1.5;
 const PIT_CLEAR = 5;
+/** The base is kept clear of trees this far around each core. */
+const BASE_CLEAR = 9;
 /** Camps keep this far from the lanes. */
-const CAMP_LANE = 5;
-
-const GEO: Geo = { W, BASE, laneClear: LANE_CLEAR, riverHalf: RIVER_HALF, pitClear: PIT_CLEAR, baseClear: 10 };
+const CAMP_LANE = 6;
 
 export function twoLaneMap(seed: number): MapSpec {
   const rng = rngCreate(seed * 7919 + 41);
-  const lane0 = bowedLane(rng);
+  const lane0 = forkedLane(rng);
   const lane1 = lane0.map(mirror).reverse();
   const lanes = [lane0, lane1];
-  const river = makeRiver(rng, W);
+  const river = crossRiver(rng);
 
   // Towers beside each lane, on team 0's right as it walks toward the enemy; tier 1 is the outer tower.
-  const structures: StructureSpec[] = [{ kind: 'core', team: 0, x: -BASE, z: BASE, tier: TOWER_AT.length + 1 }];
+  const structures: StructureSpec[] = [{ kind: 'core', team: 0, x: -CORE, z: 0, tier: TOWER_AT.length + 1 }];
   lanes.forEach((lane, li) => {
     const len = polyLength(lane);
     TOWER_AT.forEach((d, k) => {
@@ -62,7 +64,7 @@ export function twoLaneMap(seed: number): MapSpec {
   const pit: P2 = [0, 0];
   const camps0 = makeCamps(rng, lanes, river);
   const camps: CampSpec[] = [...camps0, ...camps0.map((c) => ({ ...c, x: -c.x, z: -c.z })), { x: pit[0], z: pit[1], size: 'boss' }];
-  const spawn0: P2 = [-BASE + 3, BASE - 3];
+  const spawn0: P2 = [-CORE + 3, 0];
 
   return {
     name: 'two lanes',
@@ -71,7 +73,7 @@ export function twoLaneMap(seed: number): MapSpec {
     h: SIZE,
     cell: 0.5,
     obstacles: [],
-    blockers: makeTrees(rng, seed, GEO, lanes, river, camps0, pit),
+    blockers: makeForest(rng, seed, lanes, river, camps0, pit),
     lanes: lanes.map((l) => ({ pts: flat(l) })),
     structures,
     spawns: [
@@ -83,49 +85,88 @@ export function twoLaneMap(seed: number): MapSpec {
   };
 }
 
-/**
- * Lane 0: from team 0's core to team 1's, bowing toward the top-left corner.
- * `u` runs along the line between the cores, `v` across it (positive toward
- * the bottom-right).
- */
-function bowedLane(rng: RngState): P2[] {
-  const len = BASE * 2 * Math.SQRT2, d: P2 = [Math.SQRT1_2, -Math.SQRT1_2], n: P2 = [Math.SQRT1_2, Math.SQRT1_2];
-  const at = (u: number, v: number): P2 => [-BASE + d[0] * u + n[0] * v, BASE + d[1] * u + n[1] * v];
-  const ctrl: P2[] = [];
-  const steps = 8;
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps, u = t * len;
-    const wobble = i === 0 || i === steps ? 0 : rngRange(rng, -1.2, 1.2);
-    ctrl.push(at(u, -BOW * Math.sin(Math.PI * t) ** 0.8 + wobble));
+/** Lane 0: out of team 0's core, up to the top run, along it, and back down into team 1's core. */
+function forkedLane(rng: RngState): P2[] {
+  const j = () => rngRange(rng, -1.2, 1.2);
+  const top = -SPREAD;
+  return smoothLane([
+    [-CORE, 0],
+    [-CORE + 3, top * 0.45],
+    [-CORE + 9, top + 1.5],
+    [-9, top + j()],
+    [0, top + j()],
+    [9, top + j()],
+    [CORE - 9, top + 1.5],
+    [CORE - 3, top * 0.45],
+    [CORE, 0],
+  ]);
+}
+
+/** The river: across the map from top to bottom through the centre, wandering a little, symmetric. */
+function crossRiver(rng: RngState): P2[] {
+  const half: P2[] = [];
+  const n = 5;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    half.push([i === 0 || i === n ? 0 : rngRange(rng, -2.5, 2.5), (-W - 2) * (1 - t)]);
   }
-  return smoothLane(ctrl);
-}
-
-/** A point in the frame of the line between the cores: `u` along it from team 0's core, `v` across (positive toward the bottom-right). */
-function frame(u: number, v: number): P2 {
-  return [-BASE + Math.SQRT1_2 * (u + v), BASE + Math.SQRT1_2 * (v - u)];
+  return resample(relax(catmull([...half, ...half.slice(0, -1).reverse().map(mirror)], 0.5), 4), 1);
 }
 
 /**
- * Team 0's camps, between the lanes in its half of the jungle: a small one
- * nearer home on lane 1's side, a medium one further out on lane 0's. Each is
- * jittered a little, and kept only where it is clear of the lanes and river.
+ * Team 0's camps, in its half of the jungle between the lanes: a small one
+ * nearer home and a medium one further out, on opposite sides of the middle
+ * line. Each is jittered a little, and kept only where clear of lanes and river.
  */
 function makeCamps(rng: RngState, lanes: P2[][], river: P2[]): CampSpec[] {
-  const len = BASE * 2 * Math.SQRT2;
-  const spots: [number, number, CampSize][] = [[0.27, 3.5, 'small'], [0.4, -4.5, 'medium']];
-  return spots.map(([t, v, size]) => {
-    const clear = (p: P2) => nearAny(lanes, p[0], p[1]) >= CAMP_LANE && polyNearest(river, p[0], p[1]).d >= RIVER_HALF + 2;
-    let p = frame(t * len, v);
+  const spots: [number, number, CampSize][] = [[-17, 5, 'small'], [-8, -6, 'medium']];
+  return spots.map(([x0, z0, size]) => {
+    const clear = (x: number, z: number) => nearAny(lanes, x, z) >= CAMP_LANE && polyNearest(river, x, z).d >= RIVER_HALF + 3 && Math.hypot(x, z) >= PIT_CLEAR + 4;
+    let p: P2 = [x0, z0];
     for (let tries = 0; tries < 40; tries++) {
-      const q = frame(t * len + rngRange(rng, -2, 2), v + rngRange(rng, -1.5, 1.5));
-      if (clear(q)) {
-        p = q;
+      const x = x0 + rngRange(rng, -2.5, 2.5), z = z0 + rngRange(rng, -2.5, 2.5);
+      if (clear(x, z)) {
+        p = [x, z];
         break;
       }
     }
     return { x: p[0], z: p[1], size };
   });
+}
+
+/**
+ * Forest everywhere off the lanes: thick in the margins outside them, and in
+ * the jungle a wood with clearings for the camps and the pit, and trails from
+ * every camp out to both lanes.
+ */
+function makeForest(rng: RngState, seed: number, lanes: P2[][], river: P2[], camps: readonly { x: number; z: number }[], pit: P2): Circle[] {
+  const trails: [P2, P2][] = [];
+  for (const c of camps) {
+    for (const l of lanes) trails.push([[c.x, c.z], l[polyNearest(l, c.x, c.z).i]!]);
+  }
+  const half: Circle[] = [];
+  const fits = (x: number, z: number, r: number): boolean => {
+    if (Math.abs(x) > W - 1 || Math.abs(z) > W - 1) return false;
+    if (nearAny(lanes, x, z) < LANE_CLEAR + r) return false;
+    if (polyNearest(river, x, z).d < RIVER_HALF + 1.2 + r) return false;
+    if (Math.hypot(x + CORE, z) < BASE_CLEAR || Math.hypot(x - CORE, z) < BASE_CLEAR) return false;
+    for (const c of camps) if (Math.hypot(c.x - x, c.z - z) < 4.5 + r || Math.hypot(c.x + x, c.z + z) < 4.5 + r) return false;
+    if (Math.hypot(pit[0] - x, pit[1] - z) < PIT_CLEAR + r) return false;
+    for (const [a, b] of trails) if (segDist(x, z, a[0], a[1], b[0], b[1]) < 1.6 + r || segDist(-x, -z, a[0], a[1], b[0], b[1]) < 1.6 + r) return false;
+    for (const c of half) if ((c.x - x) ** 2 + (c.z - z) ** 2 < (c.r + r + 0.9) ** 2) return false;
+    return true;
+  };
+  for (let tries = 0; tries < 16000; tries++) {
+    // Team 0's half (x < 0, and the centre line's upper half), mirrored after.
+    const x = rngRange(rng, -W, 0.5), z = rngRange(rng, -W, W);
+    if (x > 0 && z > 0) continue;
+    // Outside the lanes the forest is thick; inside, a little patchier.
+    const outside = Math.abs(z) > SPREAD + 2;
+    if (!outside && fbm(x * 0.09, z * 0.09, seed, 3) < 0.38) continue;
+    const r = 0.6 + rngFloat(rng) * 0.7;
+    if (fits(x, z, r)) half.push({ x, z, r });
+  }
+  return [...half, ...half.map((c) => ({ x: -c.x, z: -c.z, r: c.r }))];
 }
 
 /** The maps a match can be played on. 'two' is the Commander map (two lanes, three towers a side per lane); 'three' the old three-lane map; 'lane' one lane, for practice. */

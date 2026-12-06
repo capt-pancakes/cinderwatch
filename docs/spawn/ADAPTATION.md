@@ -143,13 +143,14 @@ The renderer, the sim and the bots were refactored, with no change to how the ga
 
 ### S2: done
 - **The map:** `shared/map/twolane.ts` builds the Commander map, the new default everywhere (`#map=three` and `--map three` keep the old three-lane map).
-  - Two lanes about 65 units long, about 22 apart at the middle.
+  - Both lanes leave each Core and fork at once, then run side by side about 38 units apart, and turn in to the enemy Core. Each is about 76 units long.
   - Three towers a side per lane, which fall outer to inner. A Core can be hurt once one lane's towers are all down.
-  - Two camps a side between the lanes, and the Jotun's pit in the centre, where the river crosses.
+  - Between the lanes: a wooded jungle with trails, two camps a side, and the Jotun's pit in the centre, where a river crosses the map.
+  - **Wider than the spec, on purpose (playtest feedback).** The spec's 35-unit jungle is about 7 seconds' walk, at its scale or ours. A first version that followed it, with lanes bowing apart from a shared start, made switching lanes nearly free. Picking a lane, or the jungle, should be a commitment. Crossing through the trees now takes a hero 13–17 s, and a test keeps it above 10 s.
 - **Tower placement.** Spec 12.2's distances, read as written ("from the attacker's base"), put each side's outer tower past the middle of the lane, crossing the other side's. We keep the spec's intent instead:
-  - from each core, towers at 8, 15.5 and 23 units along the lane;
+  - from each core, towers at 9, 19 and 30 units along the lane (T3 guards the fork);
   - the last stretch to the Core is the shortest;
-  - a tower-free stretch of about 18 units in the middle.
+  - a tower-free stretch of about 16 units in the middle.
 - **Towers:**
   - 190 damage per shot against heroes, 58.5 against everything else (`AttackDef.vsHero`);
   - a shot every 1.6 s, range 5.6, armor 6.7;

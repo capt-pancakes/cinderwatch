@@ -8,6 +8,8 @@ import { armorMultiplier, unitDef } from '../shared/data/units';
 import { polyAt, polyLength, type P2 } from '../shared/map/curve';
 import type { MapSpec, StructureSpec } from '../shared/map/spec';
 import { twoLaneMap } from '../shared/map/twolane';
+import { buildNavGrid } from '../shared/map/grid';
+import { findPath } from './nav';
 import { TICK_RATE, type SimEvent } from '../shared/protocol';
 import { createSim, type Sim } from './index';
 import type { State, Unit } from './state';
@@ -71,10 +73,27 @@ describe('S2 unit: structures fall in order', () => {
   const byTier = (sim: Sim, team: number, lane: number, tier: number) => S(sim).units.find((u) => u.kind === 'tower' && u.team === team && u.lane === lane && u.tier === tier)!;
   const core = (sim: Sim, team: number) => S(sim).units.find((u) => u.kind === 'core' && u.team === team)!;
 
-  it('has two lanes of three towers a side, about 64 units long, and a core behind them', () => {
+  it('has two lanes of three towers a side, about 76 units long, and a core behind them', () => {
     expect(m.lanes).toHaveLength(2);
-    for (const l of [0, 1]) expect(polyLength(lanePts(m, l))).toBeGreaterThan(58);
+    for (const l of [0, 1]) expect(polyLength(lanePts(m, l))).toBeGreaterThan(70);
     for (const team of [0, 1]) for (const lane of [0, 1]) expect(m.structures.filter((s) => s.kind === 'tower' && s.team === team && s.lane === lane).map((s) => s.tier).sort()).toEqual([1, 2, 3]);
+  });
+
+  it('keeps the lanes far apart: switching lanes through the jungle costs a hero at least 10 s', () => {
+    // Choosing a lane (or the jungle) should be a commitment, not a free hop.
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const map = twoLaneMap(seed), g = buildNavGrid(map), [a, b] = [lanePts(map, 0), lanePts(map, 1)];
+      for (const t of [0.3, 0.4, 0.5, 0.6, 0.7]) {
+        const p = polyAt(a, t), q = polyAt(b, 1 - t), path = findPath(g, p.x, p.z, q.x, q.z);
+        let d = 0, x = p.x, z = p.z;
+        for (let i = 0; i < path.length; i += 2) {
+          d += Math.hypot(path[i]! - x, path[i + 1]! - z);
+          x = path[i]!;
+          z = path[i + 1]!;
+        }
+        expect(d / unitDef('warden').speed).toBeGreaterThan(10);
+      }
+    }
   });
 
   it('only the outer tower can be hurt, then the next, then the last; T2 and T3 have more health', () => {
