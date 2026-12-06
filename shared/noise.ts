@@ -1,6 +1,6 @@
 // Hash-based value noise. Deterministic and stateless, so the backend (terrain
 // heights, map generation) and the frontend (textures, scenery) agree on it.
-// Ported from legacy/src/00-util.js.
+// Ported from the original renderer's utilities (see THIRD_PARTY_NOTICES.md).
 
 export function h2(x: number, y: number, s: number): number {
   let h = (Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(s | 0, 0x9e3779b1)) | 0;

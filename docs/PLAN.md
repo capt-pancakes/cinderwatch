@@ -1,6 +1,6 @@
-# Cinderwatch MOBA: plan
+# Bannerfall: plan
 
-The goal is to turn the Cinderwatch tower defense into a single-player MOBA, played against bots. It is built as two engines:
+The goal was to turn an earlier tower-defense game (whose renderer this project keeps; see THIRD_PARTY_NOTICES.md) into a single-player MOBA, played against bots. The project has since become Bannerfall, a 3v3 Commander MOBA: see docs/spawn/ADAPTATION.md for where it is going. It is built as two engines:
 
 - **Backend** (`sim`): all game logic.
 - **Frontend** (`client`): everything you see and hear.
@@ -226,7 +226,7 @@ Delivered as planned, with these differences:
 - GitHub Pages deployment is not set up. CI builds `dist/index.html` and keeps it as a downloadable artifact.
 
 - Add Vite, TypeScript (strict), ESLint and vitest. Set up a single-file build.
-- Move `src/` and `index.html` to `legacy/`, unchanged, so the old game stays playable for reference.
+- Move `src/` and `index.html` to `legacy/`, unchanged, so the old game stays playable for reference. (Removed later, at the rebrand to Bannerfall; it is in git history.)
 - ESLint rule: no `three`, DOM or `Math.random` in `sim/` or `shared/`.
 - CI on GitHub Actions: type-check, lint, tests, build.
 - **Done when:** `npm run build` produces `dist/index.html`, CI is green, and the legacy game still opens.

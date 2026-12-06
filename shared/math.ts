@@ -1,4 +1,4 @@
-// Small math helpers shared by the backend and the frontend. Ported from legacy/src/00-util.js.
+// Small math helpers shared by the backend and the frontend. Ported from the original renderer's utilities (see THIRD_PARTY_NOTICES.md).
 
 export const PI = Math.PI;
 export const TAU = Math.PI * 2;

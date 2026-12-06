@@ -1,4 +1,4 @@
-// The Cinderwatch renderer, driven by backend snapshots.
+// The renderer, driven by backend snapshots.
 //
 // The legacy engine (client/engine/legacy, loaded through the
 // `virtual:legacy-engine` plugin) owns the scene: terrain, lighting, post

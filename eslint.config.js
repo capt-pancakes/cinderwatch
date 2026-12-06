@@ -19,7 +19,7 @@ const backendOnly = {
 
 export default tseslint.config(
   // client/engine/legacy is the legacy renderer, kept as-is while it is moved into typed modules.
-  { ignores: ['dist', 'legacy', 'node_modules', 'media', 'client/engine/legacy', '.claude'] },
+  { ignores: ['dist', 'node_modules', 'media', 'client/engine/legacy', '.claude'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

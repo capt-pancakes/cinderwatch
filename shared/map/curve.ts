@@ -1,4 +1,4 @@
-// Polyline helpers, ported from legacy/src/30-layout.js. Points are [x, z] pairs.
+// Polyline helpers, ported from the original renderer's layout code (see THIRD_PARTY_NOTICES.md). Points are [x, z] pairs.
 
 import { sat } from '../math';
 

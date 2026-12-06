@@ -497,7 +497,7 @@ export function pickHero(bot: BotLevel | null = 'normal', size: 1 | 3 = 1, biome
     document.getElementById('load')?.remove(); // the picker has its own title
     const wrap = el('div', 'picker');
     document.body.appendChild(wrap);
-    el('h1', '', wrap).textContent = 'Cinderwatch';
+    el('h1', '', wrap).textContent = 'Bannerfall';
     el('p', 'dim', wrap).textContent = 'Choose the match, your opponents and the map, then your hero or Commander';
     const sizes = el('div', 'picker-foes', wrap);
     const sizeOptions: [1 | 3, string][] = [[1, '1 v 1'], [3, '3 v 3, with two bot allies']];

@@ -1,4 +1,4 @@
-// Named effects over the legacy particle and sprite code (legacy/40-fx.js).
+// Named effects over the legacy particle and sprite code (client/engine/legacy/40-fx.js).
 //
 // The legacy calls are long runs of positional numbers (a sprite is fifteen of
 // them). These helpers give the common ones names and option objects, and pass

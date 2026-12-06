@@ -1,6 +1,6 @@
-# Cinderwatch × SPAWN: adapting the Commander spec
+# Bannerfall × SPAWN: adapting the Commander spec
 
-[SPEC.md](SPEC.md) is the original design doc, kept unchanged. This file says how it maps onto Cinderwatch: what we take as written, what we change and why, and the milestones we will build in. Where they disagree, this file wins. Where this file is silent, the spec wins.
+[SPEC.md](SPEC.md) is the original design doc, kept unchanged. This file says how it maps onto Bannerfall: what we take as written, what we change and why, and the milestones we will build in. Where they disagree, this file wins. Where this file is silent, the spec wins.
 
 ## 1. Decisions (agreed)
 
@@ -11,9 +11,9 @@
 | Kept, though the spec leaves them out | The renderer and art (not flat primitives), items and the shop, fog of war, the four current heroes, and the Frost Jotun. |
 | Numbers | **Adapted to our scale**: keep the spec's ratios and intent, and convert its units (section 3). Its simulations become tests at our scale. |
 
-## 2. How the spec maps onto Cinderwatch
+## 2. How the spec maps onto Bannerfall
 
-| Spec | Cinderwatch today | Plan |
+| Spec | Bannerfall today | Plan |
 |---|---|---|
 | Server-authoritative 20 Hz sim; clients send intents | A deterministic 30 Hz sim with no rendering or browser code. Clients already send only commands, which it validates and rejects with reasons. | Run `sim/` unchanged on a Node server behind a `WebSocketBridge`. Keep 30 Hz (section 3). |
 | Client prediction + reconciliation, interpolation of others | The client interpolates between snapshots | Add prediction for your own hero: the client runs the shared movement code for it and corrects to the server. |

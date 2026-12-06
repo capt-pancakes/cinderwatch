@@ -1,6 +1,6 @@
 // Frontend entry point.
 //
-// Draws backend snapshots with the Cinderwatch renderer (client/engine/world.ts),
+// Draws backend snapshots with the renderer (client/engine/world.ts),
 // smoothed between ticks, and turns mouse and keys into commands.
 //
 //   Right-click ground    move            Right-click enemy   attack
@@ -53,7 +53,7 @@ const world = new World(bridge.map, biome, bridge.team);
 world.setFog(bridge.snapshot.fog);
 
 async function joinServer(url: string): Promise<Bridge> {
-  const key = `cinderwatch-seat:${url}`;
+  const key = `bannerfall-seat:${url}`;
   status.textContent = `Joining ${url}...`;
   const token = sessionStorage.getItem(key) ?? undefined;
   const net = await NetBridge.connect(url, token).catch(() => NetBridge.connect(url));

@@ -1,7 +1,7 @@
 // Vite plugin: serves `virtual:legacy-engine`, the legacy renderer as one module.
 //
 // The files in client/engine/legacy/ were written for one shared global scope
-// (legacy/tools/build.py concatenated them). This joins them the same way,
+// (the original build concatenated them). This joins them the same way,
 // inside a factory function, and returns every top-level name through a
 // getter, so the typed frontend can reach R, CAM, FX, KIT, ... without the
 // legacy code being rewritten. Keeping it as plain JS is deliberate: it is

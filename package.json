@@ -1,9 +1,9 @@
 {
-  "name": "cinderwatch",
+  "name": "bannerfall",
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "A 3v3 MOBA built on the Cinderwatch renderer.",
+  "description": "A 3v3 Commander MOBA.",
   "license": "MIT",
   "engines": {
     "node": ">=22"
@@ -17,7 +17,6 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",
-    "legacy:build": "python3 legacy/tools/build.py",
     "smoke": "node tools/smoke.mjs",
     "server": "tsx server/main.ts",
     "e2e:net": "tsx tools/net-e2e.ts"

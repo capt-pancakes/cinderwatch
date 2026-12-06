@@ -1,10 +1,17 @@
-# Cinderwatch
+# Bannerfall
 
-A single-player MOBA, in progress, built on the renderer, models and sound of the Cinderwatch tower defense.
+A 3v3 Commander MOBA, in progress. Each side is a **Commander**, who holds the base and spends the side's war chest on creep waves, and two **Fighters**, who take the lanes and the jungle. Play it in the browser against bots, or over the network.
 
-The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The original tower defense is kept, still playable, in [`legacy/`](legacy/README.md).
+The design and its milestones are in [docs/spawn/ADAPTATION.md](docs/spawn/ADAPTATION.md), which adapts the original spec ([docs/spawn/SPEC.md](docs/spawn/SPEC.md)). The earlier plan and architecture are in [docs/PLAN.md](docs/PLAN.md).
 
-**Status: milestone M5 in progress: items and a shop, a boss, third and fourth heroes, buyback, five map themes and a match summary are in. Play 1v1 against a bot, or 3v3 with two bot allies, on the full map.** Pick the Warden, the Stormcaller, the Ranger or the Gravecaller (a necromancer who rots and reaps), the match size and the bots' difficulty (easy, normal or hard), then fight it out across three lanes, a river and a jungle. Creep waves come from both bases, each lane has two towers per side, and each side has a core. Neutral camps of wolves, spiders and golems fight back when attacked. There are last-hit and jungle gold, levels up to 12, four abilities per hero, and a shop at your base with 14 items. A Frost Jotun wakes by the river at 4:00: slay it for gold and a buff for your whole side. You only see what your side's units can see; the rest is fog, and a minimap shows the whole map. Everything is drawn with the Cinderwatch renderer. Destroy the enemy core.
+**Status: milestones S0 to S3 are done.** That covers a deterministic backend, an authoritative game server with prediction, the two-lane map with three towers a side per lane, and the Commander's economy and waves.
+
+- **Fighters:** the Warden, the Stormcaller, the Ranger or the Gravecaller.
+- **Commanders:** the Bastion or the Skirmisher.
+- **The map:** the lanes fork from each base and run far apart around a wooded jungle with camps and a Frost Jotun. Each side's home is a raised plateau behind its Core, where heroes spawn and heal and the Commander sends its waves.
+- **Also in:** levels, four abilities per Fighter, a shop, buyback, fog of war, a minimap and five map themes.
+
+Destroy the enemy Core.
 
 | Input | Action |
 | --- | --- |
@@ -20,6 +27,9 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | `Q` `W` `E` `R`, or click the ability bar | Use an ability; targeted ones then need a left-click on the map (right-click or Esc cancels) |
 | `L`, then `Q`/`W`/`E`/`R`, or Ctrl + key, or the `+` button | Spend a skill point |
 | `B`, or the Shop button | Open the shop (buy at your base, or while dead) |
+| Commander: `T` / `X` | Auto-spawn on or off / which lane auto waves take |
+| Commander: `Z` / `C` | Send a big manual wave down the top / bottom lane (in your base zone) |
+| Commander: `V` | Skirmisher's Vanguard Beacon: mobs where you stand |
 | `1`–`6`, or click a bag slot | Use an item |
 | Right-click a bag slot | Sell it for half (at your base) |
 | "Buy back now", while dead | Pay to come back at once (then wait 4 minutes to do it again) |
@@ -33,8 +43,7 @@ The plan, milestones and architecture are in [docs/PLAN.md](docs/PLAN.md). The o
 | `server/` | The game server: a `Room` (one match: the sim, its seats and connections) behind a WebSocket endpoint (`server.ts`). `npm run server` starts one |
 | `client/` | The frontend: input and HUD (`main.ts`), the link to the backend (`bridge.ts`: in the page, in a worker, or to a server), prediction for your own hero (`predict.ts`), and the renderer (`engine/world.ts` and the look tables beside it: `rigs.ts`, `spells.ts`, `buffs.ts`, `projectiles.ts`, over the effects helpers in `fx.ts`; they drive the legacy rendering code forked into `engine/legacy/`) |
 | `tools/` | Development scripts |
-| `legacy/` | The original game and its build tools |
-| `docs/` | The plan |
+| `docs/` | The plan, and the Commander design (`spawn/`) |
 
 ## The one rule
 
@@ -68,4 +77,4 @@ URL flags: `#seed=N` fixes the match seed, the two-lane Commander map is the def
 
 ## License
 
-[MIT](LICENSE). Uses [three.js](https://threejs.org), also MIT.
+[MIT](LICENSE). Uses [three.js](https://threejs.org), also MIT. The renderer (`client/engine/legacy/`) and a few helpers ported from it come from earlier MIT-licensed work: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
